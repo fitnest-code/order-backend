@@ -538,10 +538,13 @@ public class HomeGymCheckInService {
     }
 
     private void publishCheckIn(Subscription subscription, boolean frozen) {
-        if (!frozen) {
-            eventPublisher.publishSubscriptionEvent(subscription.getUserId(), "CHECKIN",
-                    subscription.getSubscriptionId());
+        if (frozen) {
+            return;
         }
+        // Prefer FINISHED when the visit exhausted the plan so admin stats invalidate via lifecycle action.
+        String action = "FINISHED".equals(subscription.getStatus()) ? "FINISHED" : "CHECKIN";
+        eventPublisher.publishSubscriptionEvent(subscription.getUserId(), action,
+                subscription.getSubscriptionId());
     }
 
     private Subscription lockCurrentSubscription(Long userId) {
