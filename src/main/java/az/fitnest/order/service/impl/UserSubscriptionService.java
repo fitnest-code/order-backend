@@ -1044,7 +1044,13 @@ public class UserSubscriptionService {
                     whereClauses.add("s.status = 'FROZEN'");
                     break;
                 case "FINISHED":
+                    // Bitmiş = users whose membership ended and who do not currently hold
+                    // ACTIVE/FROZEN. Renewal finishes the old row and creates a new ACTIVE one —
+                    // without this exclusion those users appear in both Bitmiş and Aktiv.
                     whereClauses.add("s.status IN ('FINISHED', 'EXPIRED', 'CANCELLED')");
+                    whereClauses.add(
+                            "NOT EXISTS (SELECT 1 FROM Subscription s2 WHERE s2.userId = s.userId "
+                                    + "AND s2.status IN ('ACTIVE', 'FROZEN'))");
                     break;
                 case "LAST_7_DAYS":
                     whereClauses.add("s.status IN ('ACTIVE', 'FROZEN')");
