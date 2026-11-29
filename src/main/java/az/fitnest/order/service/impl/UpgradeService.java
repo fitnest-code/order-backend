@@ -27,6 +27,7 @@ public class UpgradeService {
     private final az.fitnest.order.service.freeze.FreezeEntitlementService freezeEntitlementService;
     private final az.fitnest.order.service.freeze.FreezeFinalizeService freezeFinalizeService;
     private final az.fitnest.order.service.homegym.HomeGymService homeGymService;
+    private final az.fitnest.order.event.SubscriptionEventPublisher subscriptionEventPublisher;
 
     @Transactional(readOnly = true)
     public UpgradeOptionsResponse getUpgradeOptions(Long userId, Integer targetDurationMonths) {
@@ -251,6 +252,9 @@ public class UpgradeService {
             freezeFinalizeService.terminateActive(currentSub.getSubscriptionId(), "UPGRADE");
             freezeEntitlementService.onUpgrade(currentSub, targetPackage.getName());
             homeGymService.onUpgrade(currentSub, targetPackageId, targetPackage.getName());
+            // Admin list/stats caches key off package + LAST_7_DAYS; UPGRADED clears them.
+            subscriptionEventPublisher.publishSubscriptionEvent(
+                    userId, "UPGRADED", currentSub.getSubscriptionId());
 
             subDetails = SubscriptionDetailsDto.builder()
                     .subscriptionId(currentSub.getSubscriptionId())

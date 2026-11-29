@@ -96,15 +96,21 @@ public class UserSubscriptionService {
                 if (subscription.getRemainingLimit() <= 0) {
                     subscription.setStatus("FINISHED");
                     subscriptionRepository.save(subscription);
+                    subscriptionEventPublisher.publishSubscriptionEvent(userId, "FINISHED",
+                            subscription.getSubscriptionId());
                     throw new az.fitnest.order.exception.BadRequestException("error.no_remaining_visits");
                 }
                 subscription.setRemainingLimit(subscription.getRemainingLimit() - 1);
+                boolean finishedNow = false;
                 if (subscription.getRemainingLimit() == 0
                         && (subscription.getFrozenSessions() == null || subscription.getFrozenSessions() == 0)) {
                     subscription.setStatus("FINISHED");
+                    finishedNow = true;
                 }
                 subscriptionRepository.save(subscription);
-                subscriptionEventPublisher.publishSubscriptionEvent(userId, "CHECKIN",
+                // FINISHED invalidates admin stats; plain CHECKIN only clears the list cache.
+                subscriptionEventPublisher.publishSubscriptionEvent(userId,
+                        finishedNow ? "FINISHED" : "CHECKIN",
                         subscription.getSubscriptionId());
             }
         }
@@ -549,6 +555,9 @@ public class UserSubscriptionService {
         for (Subscription subscription : expiredSubs) {
             subscription.setStatus("EXPIRED");
             subscriptionRepository.save(subscription);
+            // user-backend admin Bitmiş/Aktiv caches listen for EXPIRED — without this they stay stale until TTL.
+            subscriptionEventPublisher.publishSubscriptionEvent(
+                    subscription.getUserId(), "EXPIRED", subscription.getSubscriptionId());
             log.info("Auto-expired subscription {} for user {} (endAt={})", subscription.getSubscriptionId(),
                     subscription.getUserId(), subscription.getEndAt());
         }
