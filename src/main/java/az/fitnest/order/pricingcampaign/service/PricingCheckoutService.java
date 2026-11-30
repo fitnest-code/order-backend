@@ -14,6 +14,7 @@ import az.fitnest.order.pricingcampaign.dto.*;
 import az.fitnest.order.pricingcampaign.entity.PricingCampaign;
 import az.fitnest.order.repository.OrderRepository;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
+import az.fitnest.order.repository.SubscriptionRepository;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class PricingCheckoutService {
     private final OrderRepository orderRepository;
     private final PaymentGrpcClient paymentGrpcClient;
     private final PricingCampaignService campaignService;
+    private final SubscriptionRepository subscriptionRepository;
 
     /** Everything both endpoints need, computed once so preview and create can never disagree. */
     private record Quote(SubscriptionPackage pkg, PackageOption option, PricingDto pricing,
@@ -80,6 +82,21 @@ public class PricingCheckoutService {
 
     private CheckoutCreateResponseV2 createInternal(Long userId, Long packageId, Long optionId, Boolean useFitCoin,
                                                     Integer isInstallment, BigDecimal expectedFinalAmount, Route route) {
+        // Guard: block duplicate subscription purchase when user already has ACTIVE/FROZEN subscription.
+        // Exception: a Black Friday campaign nextPurchaseOffer may allow queuing one more subscription
+        // while the current one is still active (intentional BF feature).
+        if (userId != null) {
+            boolean hasActiveSub = subscriptionRepository.existsByUserIdAndStatusIn(
+                    userId, java.util.List.of("ACTIVE", "FROZEN"));
+            if (hasActiveSub) {
+                boolean hasPending = subscriptionRepository.existsByUserIdAndStatusIn(
+                        userId, java.util.List.of("PENDING"));
+                boolean campaignQueuing = campaignService.applicableCampaign(userId).isPresent() && !hasPending;
+                if (!campaignQueuing) {
+                    throw new ConflictException("error.active_subscription_exists");
+                }
+            }
+        }
         Quote q = quote(userId, packageId, optionId, Boolean.TRUE.equals(useFitCoin));
         PricingDto pricing = q.pricing();
         // Product rule: preview total == bank charge. FitCoin is applied AFTER campaign discount.

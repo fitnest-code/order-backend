@@ -49,7 +49,12 @@ public class PricingCampaignService {
 
     @Transactional(readOnly = true)
     public Optional<ActivePricingCampaignDto> findActiveForUser(Long userId) {
-        return findActiveCampaign().map(c -> toDto(c, userId, hasActiveOrFrozenSub(userId)));
+        return findActiveForUser(userId, "az");
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<ActivePricingCampaignDto> findActiveForUser(Long userId, String language) {
+        return findActiveCampaign().map(c -> toDto(c, userId, hasActiveOrFrozenSub(userId), language));
     }
 
     /**
@@ -58,7 +63,12 @@ public class PricingCampaignService {
      */
     @Transactional(readOnly = true)
     public ActivePricingCampaignDto describe(PricingCampaign campaign, Long userId) {
-        return toDto(campaign, userId, hasActiveOrFrozenSub(userId));
+        return describe(campaign, userId, "az");
+    }
+
+    @Transactional(readOnly = true)
+    public ActivePricingCampaignDto describe(PricingCampaign campaign, Long userId, String language) {
+        return toDto(campaign, userId, hasActiveOrFrozenSub(userId), language);
     }
 
     /** Campaign whose discount may actually be applied to this user right now (active, eligible, not yet used). */
@@ -91,15 +101,20 @@ public class PricingCampaignService {
 
     @Transactional(readOnly = true)
     public SubscriptionHomeStateDto homeState(Long userId) {
+        return homeState(userId, "az");
+    }
+
+    @Transactional(readOnly = true)
+    public SubscriptionHomeStateDto homeState(Long userId, String language) {
         Optional<PricingCampaign> campaign = findActiveCampaign();
         boolean hasSub = hasActiveOrFrozenSub(userId);
-        ActivePricingCampaignDto dto = campaign.map(c -> toDto(c, userId, hasSub)).orElse(null);
+        ActivePricingCampaignDto dto = campaign.map(c -> toDto(c, userId, hasSub, language)).orElse(null);
         PricingCampaign pricingBasis = campaign.filter(c -> canUse(c, userId)).orElse(null);
         return new SubscriptionHomeStateDto(hasSub, dto != null && dto.showCountdown(), dto,
                 startingFrom(pricingBasis), dto != null ? dto.nextPurchaseOffer() : null);
     }
 
-    private ActivePricingCampaignDto toDto(PricingCampaign c, Long userId, boolean hasActiveOrFrozenSub) {
+    private ActivePricingCampaignDto toDto(PricingCampaign c, Long userId, boolean hasActiveOrFrozenSub, String language) {
         boolean used = userId != null && usedByUser(c.getId(), userId);
         boolean eligible = userId == null || PricingMath.isEligible(hasBakcell20Grant(userId));
         boolean pending = userId != null && subscriptionRepository.existsByUserIdAndStatusIn(userId, QUEUED);
@@ -108,7 +123,26 @@ public class PricingCampaignService {
         NextPurchaseOfferDto offer = new NextPurchaseOfferDto(
                 PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used), c.getId(), tiers);
         return new ActivePricingCampaignDto(c.getId(), c.getCode(), c.getType(), c.getStartsAt(), c.getEndsAt(),
-                c.getMaxPercent(), tiers, eligible, used, PricingMath.showCountdown(true, hasActiveOrFrozenSub), offer);
+                c.getMaxPercent(), tiers, eligible, used, PricingMath.showCountdown(true, hasActiveOrFrozenSub), offer,
+                pickLocalized(language, c.getNameAz(), c.getNameRu(), c.getNameEn()),
+                pickLocalized(language, c.getBannerTitleAz(), c.getBannerTitleRu(), c.getBannerTitleEn()),
+                c.getBannerImageUrl(), c.getBannerImageUrlDark(), c.getStoryImageUrl());
+    }
+
+    /** Prefer requested locale, then AZ, then any non-blank. */
+    static String pickLocalized(String language, String az, String ru, String en) {
+        String lang = language == null ? "az" : language.trim().toLowerCase();
+        if (lang.startsWith("ru")) return firstNonBlank(ru, az, en);
+        if (lang.startsWith("en")) return firstNonBlank(en, az, ru);
+        return firstNonBlank(az, en, ru);
+    }
+
+    private static String firstNonBlank(String... values) {
+        if (values == null) return null;
+        for (String v : values) {
+            if (v != null && !v.isBlank()) return v;
+        }
+        return null;
     }
 
     private boolean canUse(PricingCampaign c, Long userId) {

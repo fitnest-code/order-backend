@@ -7,9 +7,10 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-/** Ready-to-bind Black Friday intro screen: every user-visible string is already rendered server-side. */
-@Schema(description = "Black Friday landing screen payload. All copy is localized and placeholder-free; "
-        + "mobile binds it as-is. Null body (HTTP 200) when no campaign is active.")
+/** Ready-to-bind pricing-campaign intro screen: every user-visible string is already rendered server-side. */
+@Schema(description = "Seasonal pricing campaign landing payload (Black Friday, Həmrəylik, …). "
+        + "All copy is localized and placeholder-free; mobile binds it as-is. "
+        + "Null body (HTTP 200) when no campaign is active.")
 public record CampaignLandingDto(
         UUID campaignId,
         String code,
@@ -17,9 +18,9 @@ public record CampaignLandingDto(
         OffsetDateTime startsAt,
         OffsetDateTime endsAt,
         Integer maxPercent,
-        @Schema(description = "false when the user is on the BAKCELL20 exclusive deal (BF is not payable)")
+        @Schema(description = "false when the user is on the BAKCELL20 exclusive deal (campaign is not payable)")
         boolean eligible,
-        @Schema(description = "true after a BF purchase; checkout then charges normal prices")
+        @Schema(description = "true after a campaign purchase; checkout then charges normal prices")
         boolean usedByUser,
         Header header,
         @Schema(description = "One row per discounted duration (3/6/12), each listing ALL packages offering it")

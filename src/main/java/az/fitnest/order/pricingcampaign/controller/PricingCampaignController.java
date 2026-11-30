@@ -17,7 +17,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "Black Friday Campaign (Mobile)", description = "Active Black Friday pricing campaign and landing screen")
+@Tag(name = "Pricing Campaign (Mobile)",
+        description = "Active seasonal pricing campaign (Black Friday, Həmrəylik, …), banner CMS fields, and landing screen")
 @RestController
 @RequestMapping("/api/v2/campaigns/active")
 @RequiredArgsConstructor
@@ -27,16 +28,18 @@ public class PricingCampaignController {
     private final PricingCampaignLandingService landingService;
 
     /** 200 with an empty body when nothing is running (outside the window or disabled). */
-    @Operation(summary = "Active Black Friday campaign",
-            description = "HTTP 200 with null body when no campaign is running.")
+    @Operation(summary = "Active pricing campaign",
+            description = "HTTP 200 with null body when no campaign is running. Includes localized name/bannerTitle "
+                    + "and optional banner/story image URLs from admin CMS. Locale from Accept-Language / ?lang.")
     @GetMapping
     public ResponseEntity<ActivePricingCampaignDto> getActive() {
-        return ResponseEntity.ok(service.findActiveForUser(UserContext.getCurrentUserId()).orElse(null));
+        return ResponseEntity.ok(service.findActiveForUser(
+                UserContext.getCurrentUserId(), UserContext.getCurrentLanguage()).orElse(null));
     }
 
-    @Operation(summary = "Black Friday landing screen",
-            description = "Ready-to-bind intro screen for the active Black Friday campaign: localized header, "
-                    + "discount rows (3/6/12) each listing all packages with BF prices, terms and CTA. "
+    @Operation(summary = "Pricing campaign landing screen",
+            description = "Ready-to-bind intro screen for the active pricing campaign: localized header, "
+                    + "discount rows (3/6/12) each listing all packages with campaign prices, terms and CTA. "
                     + "Locale from ?lang / Accept-Language (az|en|ru, fallback az). Same active-campaign "
                     + "resolution as /active: HTTP 200 with null body when no campaign is running. "
                     + "Not cached (Cache-Control: no-store). Checkout still uses preview + POST /api/v3/checkout.")
