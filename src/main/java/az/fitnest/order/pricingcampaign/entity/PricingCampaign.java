@@ -42,6 +42,19 @@ public class PricingCampaign {
     @Column(name = "max_percent", nullable = false)
     private Integer maxPercent;
 
+    /** Display name (admin + mobile). Separate from push copy so banners can change without push edits. */
+    @Column(name = "name_az") private String nameAz;
+    @Column(name = "name_en") private String nameEn;
+    @Column(name = "name_ru") private String nameRu;
+
+    @Column(name = "banner_title_az") private String bannerTitleAz;
+    @Column(name = "banner_title_en") private String bannerTitleEn;
+    @Column(name = "banner_title_ru") private String bannerTitleRu;
+
+    @Column(name = "banner_image_url", columnDefinition = "TEXT") private String bannerImageUrl;
+    @Column(name = "banner_image_url_dark", columnDefinition = "TEXT") private String bannerImageUrlDark;
+    @Column(name = "story_image_url", columnDefinition = "TEXT") private String storyImageUrl;
+
     @Column(name = "push_title_az") private String pushTitleAz;
     @Column(name = "push_title_ru") private String pushTitleRu;
     @Column(name = "push_title_en") private String pushTitleEn;

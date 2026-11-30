@@ -18,7 +18,7 @@ public class SubscriptionHomeStateController {
 
     @GetMapping
     public SubscriptionHomeStateDto get() {
-        return service.homeState(requireUser());
+        return service.homeState(requireUser(), UserContext.getCurrentLanguage());
     }
 
     static Long requireUser() {

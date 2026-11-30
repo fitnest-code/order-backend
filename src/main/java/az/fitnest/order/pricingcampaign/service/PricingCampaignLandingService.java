@@ -33,7 +33,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Builds the ready-to-bind Black Friday intro screen so mobile does not stitch /active + v4 packages
+ * Builds the ready-to-bind pricing-campaign intro screen so mobile does not stitch /active + v4 packages
  * and compose strings itself. Pricing deliberately reuses {@link PricingCampaignService#computePricing}
  * (the same math as v4 catalog and checkout preview).
  */
@@ -62,7 +62,7 @@ public class PricingCampaignLandingService {
     }
 
     private CampaignLandingDto build(PricingCampaign c, Long userId, String locale) {
-        ActivePricingCampaignDto state = campaignService.describe(c, userId);
+        ActivePricingCampaignDto state = campaignService.describe(c, userId, locale);
         // DB rows are preferred (ops-editable). If Flyway/seed never ran — DEV once had an empty
         // Hibernate-created table — fall back to built-in design copy so mobile never gets header:{}.
         PricingCampaignLandingI18n copy = findCopy(c, locale).orElseGet(() -> {
