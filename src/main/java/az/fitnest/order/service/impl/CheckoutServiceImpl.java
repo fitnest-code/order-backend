@@ -9,6 +9,7 @@ import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.entity.PackageOption;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
 import az.fitnest.order.repository.OrderRepository;
+import az.fitnest.order.repository.SubscriptionRepository;
 import az.fitnest.order.service.promo.PromoOrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,10 +29,16 @@ public class CheckoutServiceImpl implements CheckoutService {
     private final OrderRepository orderRepository;
     private final az.fitnest.order.grpc.PaymentGrpcClient paymentGrpcClient;
     private final PromoOrderService promoOrderService;
+    private final SubscriptionRepository subscriptionRepository;
 
     @Transactional
     @Override
     public CheckoutResponse processCheckout(Long userId, CheckoutRequest request) {
+        // Guard: block duplicate subscription purchase when user already has ACTIVE/FROZEN subscription.
+        // v1 has no campaign path, so the check is unconditional.
+        if (subscriptionRepository.existsByUserIdAndStatusIn(userId, java.util.List.of("ACTIVE", "FROZEN"))) {
+            throw new az.fitnest.order.exception.ConflictException("error.active_subscription_exists");
+        }
         // B13: camelCase aliases accepted via @JsonAlias; snake_case kept for old clients.
         String packageIdStr = request.package_id();
         Long optionId = request.option_id();

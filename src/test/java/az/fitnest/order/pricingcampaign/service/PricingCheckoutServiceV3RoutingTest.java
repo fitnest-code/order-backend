@@ -13,6 +13,7 @@ import az.fitnest.order.pricingcampaign.dto.PricingDto;
 import az.fitnest.order.pricingcampaign.entity.PricingCampaign;
 import az.fitnest.order.repository.OrderRepository;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
+import az.fitnest.order.repository.SubscriptionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,6 +44,7 @@ class PricingCheckoutServiceV3RoutingTest {
     @Mock OrderRepository orderRepository;
     @Mock PaymentGrpcClient paymentGrpcClient;
     @Mock PricingCampaignService campaignService;
+    @Mock SubscriptionRepository subscriptionRepository;
     @InjectMocks PricingCheckoutService service;
 
     @BeforeEach
@@ -62,6 +64,8 @@ class PricingCheckoutServiceV3RoutingTest {
 
         lenient().when(packageRepository.findById(4L)).thenReturn(Optional.of(pkg));
         lenient().when(campaignService.applicableCampaign(anyLong())).thenReturn(Optional.empty());
+        // No active subscription by default → guard passes through for all existing routing tests.
+        lenient().when(subscriptionRepository.existsByUserIdAndStatusIn(anyLong(), any())).thenReturn(false);
         lenient().when(campaignService.computePricing(any(), anyInt(), nullable(PricingCampaign.class))).thenReturn(new PricingDto(
                 new BigDecimal("2700.00"), BF_TOTAL, new BigDecimal("810.00"), new BigDecimal("30"),
                 new BigDecimal("157.50"), new BigDecimal("225.00"), true, UUID.randomUUID()));
