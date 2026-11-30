@@ -42,7 +42,8 @@ public class Order {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
-    @Column(name = "provider_reference")
+    /** Bank redirect / trx ref. ABB URLs with P_SIGN exceed 255 — must stay TEXT. */
+    @Column(name = "provider_reference", columnDefinition = "TEXT")
     private String providerReference;
 
     @Column(name = "promo_campaign_id")

@@ -136,13 +136,16 @@ public class PricingCheckoutService {
         Order order = Order.builder()
                 .orderId(orderId).userId(userId).type("subscription_purchase").status("PENDING")
                 .amount(payable).currency(currency(q.pkg())).createdAt(LocalDateTime.now())
+                // Full ABB MPI URL (P_SIGN) is returned to the client as paymentUrl; persist it too
+                // now that provider_reference is TEXT (varchar(255) used to abort TamKart taksit).
                 .providerReference(response.redirect_url())
                 .pricingCampaignId(pricing.campaignApplied() ? pricing.campaignId() : null)
                 .pricingDiscountPercent(pricing.campaignApplied() ? pricing.discountPercent() : null)
                 .pricingDiscountAmount(pricing.campaignApplied() ? pricing.savedAmount() : null)
                 .build();
         try {
-            orderRepository.save(order);
+            // saveAndFlush so a column-length failure surfaces here (not on commit after return).
+            orderRepository.saveAndFlush(order);
         } catch (Exception e) {
             log.warn("Could not persist order snapshot for {}: {}", orderId, e.getMessage());
         }
