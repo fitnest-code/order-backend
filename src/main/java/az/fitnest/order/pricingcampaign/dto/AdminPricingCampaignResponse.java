@@ -20,6 +20,8 @@ public record AdminPricingCampaignResponse(
         String bannerImageUrl,
         String bannerImageUrlDark,
         String storyImageUrl,
+        Localized bannerImageUrls,
+        Localized storyImageUrls,
         Localized pushTitle,
         Localized pushBody,
         Localized pushLast12hTitle,
