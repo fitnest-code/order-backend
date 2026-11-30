@@ -52,8 +52,14 @@ public class PricingCampaign {
     @Column(name = "banner_title_ru") private String bannerTitleRu;
 
     @Column(name = "banner_image_url", columnDefinition = "TEXT") private String bannerImageUrl;
+    @Column(name = "banner_image_url_az", columnDefinition = "TEXT") private String bannerImageUrlAz;
+    @Column(name = "banner_image_url_en", columnDefinition = "TEXT") private String bannerImageUrlEn;
+    @Column(name = "banner_image_url_ru", columnDefinition = "TEXT") private String bannerImageUrlRu;
     @Column(name = "banner_image_url_dark", columnDefinition = "TEXT") private String bannerImageUrlDark;
     @Column(name = "story_image_url", columnDefinition = "TEXT") private String storyImageUrl;
+    @Column(name = "story_image_url_az", columnDefinition = "TEXT") private String storyImageUrlAz;
+    @Column(name = "story_image_url_en", columnDefinition = "TEXT") private String storyImageUrlEn;
+    @Column(name = "story_image_url_ru", columnDefinition = "TEXT") private String storyImageUrlRu;
 
     @Column(name = "push_title_az") private String pushTitleAz;
     @Column(name = "push_title_ru") private String pushTitleRu;

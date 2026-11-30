@@ -126,7 +126,9 @@ public class PricingCampaignService {
                 c.getMaxPercent(), tiers, eligible, used, PricingMath.showCountdown(true, hasActiveOrFrozenSub), offer,
                 pickLocalized(language, c.getNameAz(), c.getNameRu(), c.getNameEn()),
                 pickLocalized(language, c.getBannerTitleAz(), c.getBannerTitleRu(), c.getBannerTitleEn()),
-                c.getBannerImageUrl(), c.getBannerImageUrlDark(), c.getStoryImageUrl());
+                firstNonBlank(pickLocalized(language, c.getBannerImageUrlAz(), c.getBannerImageUrlRu(), c.getBannerImageUrlEn()), c.getBannerImageUrl()),
+                c.getBannerImageUrlDark(),
+                firstNonBlank(pickLocalized(language, c.getStoryImageUrlAz(), c.getStoryImageUrlRu(), c.getStoryImageUrlEn()), c.getStoryImageUrl()));
     }
 
     /** Prefer requested locale, then AZ, then any non-blank. */

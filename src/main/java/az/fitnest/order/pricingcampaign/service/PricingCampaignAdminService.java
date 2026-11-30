@@ -136,6 +136,16 @@ public class PricingCampaignAdminService {
         c.setBannerImageUrl(blankToNull(r.bannerImageUrl()));
         c.setBannerImageUrlDark(blankToNull(r.bannerImageUrlDark()));
         c.setStoryImageUrl(blankToNull(r.storyImageUrl()));
+        if (r.bannerImageUrls() != null) {
+            c.setBannerImageUrlAz(blankToNull(r.bannerImageUrls().az()));
+            c.setBannerImageUrlRu(blankToNull(r.bannerImageUrls().ru()));
+            c.setBannerImageUrlEn(blankToNull(r.bannerImageUrls().en()));
+        }
+        if (r.storyImageUrls() != null) {
+            c.setStoryImageUrlAz(blankToNull(r.storyImageUrls().az()));
+            c.setStoryImageUrlRu(blankToNull(r.storyImageUrls().ru()));
+            c.setStoryImageUrlEn(blankToNull(r.storyImageUrls().en()));
+        }
         setCopy(r.pushTitle(), c::setPushTitleAz, c::setPushTitleRu, c::setPushTitleEn);
         setCopy(r.pushBody(), c::setPushBodyAz, c::setPushBodyRu, c::setPushBodyEn);
         setCopy(r.pushLast12hTitle(), c::setPushLast12hTitleAz, c::setPushLast12hTitleRu, c::setPushLast12hTitleEn);
@@ -180,6 +190,8 @@ public class PricingCampaignAdminService {
                 new Localized(c.getNameAz(), c.getNameRu(), c.getNameEn()),
                 new Localized(c.getBannerTitleAz(), c.getBannerTitleRu(), c.getBannerTitleEn()),
                 c.getBannerImageUrl(), c.getBannerImageUrlDark(), c.getStoryImageUrl(),
+                new Localized(c.getBannerImageUrlAz(), c.getBannerImageUrlRu(), c.getBannerImageUrlEn()),
+                new Localized(c.getStoryImageUrlAz(), c.getStoryImageUrlRu(), c.getStoryImageUrlEn()),
                 new Localized(c.getPushTitleAz(), c.getPushTitleRu(), c.getPushTitleEn()),
                 new Localized(c.getPushBodyAz(), c.getPushBodyRu(), c.getPushBodyEn()),
                 new Localized(c.getPushLast12hTitleAz(), c.getPushLast12hTitleRu(), c.getPushLast12hTitleEn()),
