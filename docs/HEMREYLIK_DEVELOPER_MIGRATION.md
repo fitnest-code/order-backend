@@ -2,61 +2,70 @@
 
 Seasonal pricing reuse of the Black Friday `pricingcampaign` module, plus admin-editable banners/landing.
 
-**Scope shipped to `development` first.** Production DB/schema and `production` branch are intentionally not updated until ops activates Həmrəylik after BF ends.
+> [!IMPORTANT]
+> **✅ PRODUCTION COMPLETE** — `hemreyilik_2026` is ACTIVE on `api.fitnest.az`, window `2026-12-01T00:00:00+04:00` → `2026-12-31T23:59:59+04:00`. BF ends automatically at midnight Baku time.
+
+---
 
 ## What changed
 
 | Layer | Change |
 |-------|--------|
-| DB | `V116__pricing_campaign_banner_and_hemreyilik.sql` — banner/name/story columns on `pricing_campaigns`; seed `hemreyilik_2026` (`DISABLED`, 1–31 Dec 2026 Baku, 3→20 / 6→25 / 12→30) + landing i18n |
-| Mobile API | `GET /api/v2/campaigns/active` now also returns localized `name`, `bannerTitle`, `bannerImageUrl`, `bannerImageUrlDark`, `storyImageUrl` |
-| Admin API | Create/update accept name + banner fields; `GET/PUT /api/v2/admin/pricing-campaigns/{id}/landing` |
-| Admin UI | Campaign → Qiymət kampaniyası: banner/story URLs (+ upload), landing AZ/EN/RU editor |
-| Checkout | Unchanged rails — same base → campaign % → FitCoin math |
+| DB | `V116` + `V117` — banner/name/story columns + per-locale `_az`/`_en`/`_ru` image URL columns on `pricing_campaigns`; seed `hemreyilik_2026` (ACTIVE, 1–31 Dec 2026 Baku, 3→20% / 6→25% / 12→30%) + landing i18n (AZ/EN/RU) |
+| Mobile API | `GET /api/v2/campaigns/active` returns `name`, `bannerTitle`, **`bannerImageUrl`**, **`storyImageUrl`** already resolved to the user's language. **Mobile just uses the URL as-is — no locale branching needed.** |
+| Admin API | Create/update accept `bannerImageUrls` and `storyImageUrls` as `{ az, en, ru }` objects; `GET/PUT /api/v2/admin/pricing-campaigns/{id}/landing` for landing copy |
+| Checkout | Unchanged rails — same base → campaign% → FitCoin math |
+| Duplicate guard | All 4 checkout endpoints (v1–v4) now reject purchase when user already has ACTIVE/FROZEN subscription (HTTP 409 `error.active_subscription_exists`). Exception: BF/Həmrəylik `nextPurchaseOffer` queuing still allowed. |
 
-Campaign `type` stays `BLACK_FRIDAY` so existing mobile discount/checkout gates keep working without an app release. Visuals stay BF-bundled until apps read the new URL fields.
+Campaign `type` stays `BLACK_FRIDAY` so existing mobile discount/checkout gates keep working without an app release.
 
-## DEV setup (already applied when this ships)
+---
 
-1. Apply `V116` SQL on **DEV** `order_db` (Flyway often skipped — run manually).
-2. Align `bf_2026` on DEV with **PROD** values (dates, `max_percent`, tier %, push, landing) so side-by-side testing matches live BF.
-3. Keep `hemreyilik_2026` as `DISABLED` until BF window ends; activate from admin on Dec 1.
+## How localized banner/story images work (key design)
 
-Do **not** run V116 on PROD until the production cutover checklist below.
+The backend stores **per-locale image URL columns** (`banner_image_url_az`, `banner_image_url_en`, `banner_image_url_ru`, same for `story_image_url_*`). `PricingCampaignService.toDto()` picks the right one using the same `pickLocalized(language, az, ru, en)` helper used for `name` and `bannerTitle`.
 
-## Mobile migration (iOS / Android)
+**Resolution order** for `bannerImageUrl` / `storyImageUrl` in the API response:
+1. Per-locale column for the request language (`az` / `en` / `ru`)
+2. Fallback: AZ locale column
+3. Fallback: any non-null locale column
+4. Fallback: global `banner_image_url` / `story_image_url`
 
-Current apps hardcode BF banner/story assets and often gate on `type == "BLACK_FRIDAY"`.
+**Mobile does not need to branch on locale.** The gateway already injects `Accept-Language` from the user's profile. The API returns the correct URL.
 
-Recommended follow-up:
+```
+GET /api/v2/campaigns/active
+Accept-Language: ru   →  bannerImageUrl = RU banner image URL
+Accept-Language: en   →  bannerImageUrl = EN banner image URL
+Accept-Language: az   →  bannerImageUrl = AZ banner image URL
+```
 
-1. Prefer API CMS when present:
-   - `bannerImageUrl` / `bannerImageUrlDark` / `storyImageUrl` → load remote image
-   - `bannerTitle` / `name` → homepage / story chrome
-   - Fall back to bundled BF assets when URLs are null/empty
-2. Keep using `/api/v2/campaigns/active` and `/active/landing` (same contracts; additive fields only).
-3. Success copy: use checkout `savedAmount` with campaign-agnostic string (“Həmrəylik endirimi ilə …” can stay client-localized by `code`, or use `name` from API).
-4. Deeplinks/push: prefer campaign `code` (`hemreyilik_2026`) over hardcoding `black-friday` when adding new push routes.
+---
 
-No mandatory app store release is required for **pricing** to work on Həmrəylik (same type + discounts). Banner art will look like BF until the CMS fields are consumed.
+## Mobile integration (iOS / Android)
 
-## Admin / ops cutover (PROD later)
+**What to change in the app:**
 
-1. Merge/push `order-backend` + `admin-frontend` to `production`.
-2. Apply `V116` (or equivalent ALTERs + seed) on PROD `order_db` via Azure VM / ops SQL — Flyway may not run.
-3. Confirm only one `ACTIVE` campaign in the window (overlap activate is rejected).
-4. End/disable `bf_2026` after 30 Nov 23:59 Baku (or leave `ENDED` by date filter).
-5. Set Həmrəylik banner/story images in admin; tweak landing AZ/EN/RU if needed.
-6. `Activate` `hemreyilik_2026` for 1–31 Dec 2026.
-7. Smoke: `/api/v2/campaigns/active` → code `hemreyilik_2026`, tiers 20/25/30; checkout preview matches; redeemed user gets no campaign prices.
+1. On `GET /api/v2/campaigns/active`, read `bannerImageUrl` and `storyImageUrl` — these are already locale-correct for the current user. Load the remote image; fall back to bundled BF art when the URL is `null`.
+2. Read `name` for the story/landing title (e.g. "Həmrəylik kampaniyası") instead of hardcoding "Black Friday".
+3. Read `bannerTitle` for the homepage banner text overlay.
+4. `type` is still `"BLACK_FRIDAY"` — do **not** gate discount logic on campaign name/code.
+5. For the success screen: use `savedAmount` from checkout response with a locale string keyed on campaign `code` (`hemreyilik_2026`) or use `name` from the API.
 
-## API field reference (active campaign)
+No mandatory app store release for pricing. Banner/story art stays BF-bundled until the app reads `bannerImageUrl`.
+
+---
+
+## API response example
 
 ```json
+// GET /api/v2/campaigns/active  (Accept-Language: az)
 {
-  "id": "…",
+  "id": "945f75e5-7a2f-46c5-a509-1fda27dfa707",
   "code": "hemreyilik_2026",
   "type": "BLACK_FRIDAY",
+  "startsAt": "2026-12-01T00:00:00+04:00",
+  "endsAt": "2026-12-31T23:59:59+04:00",
   "maxPercent": 30,
   "discounts": [
     { "months": 3, "percent": 20 },
@@ -65,35 +74,87 @@ No mandatory app store release is required for **pricing** to work on Həmrəyli
   ],
   "name": "Həmrəylik kampaniyası",
   "bannerTitle": "Həmrəylik — 30%-dək endirim",
-  "bannerImageUrl": "https://…",
-  "bannerImageUrlDark": "https://…",
-  "storyImageUrl": "https://…",
+  "bannerImageUrl": "https://api.fitnest.az/api/v2/me/plan-campaigns/images/583734514",
+  "bannerImageUrlDark": null,
+  "storyImageUrl": "https://api.fitnest.az/api/v2/me/plan-campaigns/images/1830738116",
   "eligible": true,
   "usedByUser": false,
   "showCountdown": true
 }
 ```
 
-Locale for `name` / `bannerTitle` comes from `Accept-Language` / `?lang` (az|en|ru).
+> [!NOTE]
+> `bannerImageUrl` and `storyImageUrl` above are for `az`. EN and RU users get different image URLs automatically.
 
-## Admin landing API
+---
 
+## Prod image URLs (`hemreyilik_2026`)
+
+> [!WARNING]
+> These images require a valid Bearer token to load (served by `/api/v2/me/plan-campaigns/images/{fsId}`).
+
+| Locale | Homepage Banner (`bannerImageUrl`) | Story (`storyImageUrl`) |
+|--------|------------------------------------|-------------------------|
+| `az` | `.../images/583734514` | `.../images/1830738116` |
+| `en` | `.../images/724627176` | `.../images/800516527` |
+| `ru` | `.../images/1079630365` | `.../images/22439323` |
+
+Base: `https://api.fitnest.az/api/v2/me/plan-campaigns/images/`
+
+---
+
+## Admin API — uploading & setting per-locale images
+
+**Step 1 — Upload image file:**
+```
+POST /api/v2/admin/plan-campaigns/images   (multipart/form-data, file=<image>)
+→ { "url": "https://api.fitnest.az/api/v2/me/plan-campaigns/images/{fsId}", "fsId": "…" }
+```
+
+**Step 2 — Set on the campaign:**
+```
+PUT /api/v2/admin/pricing-campaigns/{id}
+{
+  "bannerImageUrls": { "az": "url_az", "en": "url_en", "ru": "url_ru" },
+  "storyImageUrls":  { "az": "url_az", "en": "url_en", "ru": "url_ru" }
+}
+```
+
+**Landing copy:**
 - `GET /api/v2/admin/pricing-campaigns/{id}/landing`
-- `PUT /api/v2/admin/pricing-campaigns/{id}/landing` — body: array of `{ locale, title, headline, subtitle, optionLabelTemplate, ctaTitle, terms[] }`
+- `PUT /api/v2/admin/pricing-campaigns/{id}/landing` — body: `[{ locale, title, headline, subtitle, optionLabelTemplate, ctaTitle, terms[] }]`
 
 Placeholders in landing templates (rendered server-side): `{maxPercent}`, `{months}`, `{percent}`, `{startsAt}`, `{endsAt}`, `{endsAtTime}`.
 
-## Related docs (monorepo `/docs`)
+---
 
-- `docs/BLACK_FRIDAY_BACKEND_IMPLEMENTATION.md` — original pricing rails
-- `docs/Black_Friday_Mobile_API_Integration.md` — mobile integration
-- `docs/Black_Friday_Landing_Screen_API.md` — landing payload
-- Also mirrored at repo root `docs/HEMREYLIK_DEVELOPER_MIGRATION.md`
+## Production state (as of 2026-11-30)
+
+| Item | Status |
+|------|--------|
+| `production` branch merged | ✅ commit `9b2c6e0` |
+| Pod image | ✅ `production-9b2c6e0` running |
+| `hemreyilik_2026` ACTIVE on prod | ✅ starts `2026-12-01T00:00:00+04:00` |
+| `bf_2026` ends | ✅ auto-expires `2026-11-30T23:59:59+04:00` |
+| Landing copy (AZ/EN/RU) | ✅ set via admin API |
+| Banner images (AZ/EN/RU) | ✅ uploaded; applied after V117 migration (pod restart triggered) |
+| Duplicate subscription guard | ✅ all v1–v4 checkout endpoints |
+
+---
 
 ## Business rules (Həmrəylik)
 
-- Window: 1 Dec 2026 00:00 – 31 Dec 2026 23:59 Asia/Baku
-- 3/6/12 months only (not 1 month); all packages
-- Discount from **list** price, not on top of other duration markdowns
-- One redemption per user; FitCoin after campaign discount
-- No Bakcell merge required
+- Window: 1 Dec 2026 00:00 – 31 Dec 2026 23:59 Asia/Baku (UTC+4)
+- 3/6/12 months only (not 1 month); all packages (Bronze/Silver/Gold/Platinum)
+- Discount applied to **list** price (`priceStandard`), not on top of `priceDiscounted`
+- One redemption per user; refund resets the redemption so user can redeem again
+- FitCoin applied after campaign discount (campaign first, then FitCoin)
+- No Bakcell promo merge required
+
+---
+
+## Related docs
+
+- [BLACK_FRIDAY_BACKEND_IMPLEMENTATION.md](./BLACK_FRIDAY_BACKEND_IMPLEMENTATION.md) — original pricing rails
+- [Black_Friday_Mobile_API_Integration.md](./Black_Friday_Mobile_API_Integration.md) — mobile integration
+- [Black_Friday_Landing_Screen_API.md](./Black_Friday_Landing_Screen_API.md) — landing payload
