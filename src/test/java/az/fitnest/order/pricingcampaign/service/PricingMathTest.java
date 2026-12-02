@@ -67,7 +67,7 @@ class PricingMathTest {
     @Test
     void windowBoundariesAreInclusiveAndStatusMustBeActive() {
         PricingCampaign active = campaign(PricingCampaignStatus.ACTIVE);
-        active.setType(PricingCampaign.TYPE_BLACK_FRIDAY);
+        active.setType(PricingCampaign.TYPE_SEASONAL_SALE);
         assertTrue(PricingMath.isActiveAt(active, START));
         assertTrue(PricingMath.isActiveAt(active, END));
         assertFalse(PricingMath.isActiveAt(active, START.minusSeconds(1)));
@@ -77,10 +77,13 @@ class PricingMathTest {
 
         for (PricingCampaignStatus s : List.of(PricingCampaignStatus.DRAFT, PricingCampaignStatus.DISABLED, PricingCampaignStatus.ENDED)) {
             PricingCampaign c = campaign(s);
-            c.setType(PricingCampaign.TYPE_BLACK_FRIDAY);
+            c.setType(PricingCampaign.TYPE_SEASONAL_SALE);
             assertFalse(PricingMath.isActiveAt(c, START.plusDays(1)), s.name());
         }
         assertFalse(PricingMath.isActiveAt(null, START));
+        // Type is only a label: a legacy BLACK_FRIDAY row (pre-V118) is still a running campaign.
+        active.setType("BLACK_FRIDAY");
+        assertTrue(PricingMath.isActiveAt(active, START));
     }
 
     @Test

@@ -17,7 +17,7 @@ Seasonal pricing reuse of the Black Friday `pricingcampaign` module, plus admin-
 | Checkout | Unchanged rails — same base → campaign% → FitCoin math |
 | Duplicate guard | All 4 checkout endpoints (v1–v4) now reject purchase when user already has ACTIVE/FROZEN subscription (HTTP 409 `error.active_subscription_exists`). Exception: BF/Həmrəylik `nextPurchaseOffer` queuing still allowed. |
 
-Campaign `type` stays `BLACK_FRIDAY` so existing mobile discount/checkout gates keep working without an app release.
+Campaign `type` is `SEASONAL_SALE` (renamed from `BLACK_FRIDAY` in V118). It is a generic category, not the campaign identity — use `code` / `name`. Mobile does not read it.
 
 ---
 
@@ -49,7 +49,7 @@ Accept-Language: az   →  bannerImageUrl = AZ banner image URL
 1. On `GET /api/v2/campaigns/active`, read `bannerImageUrl` and `storyImageUrl` — these are already locale-correct for the current user. Load the remote image; fall back to bundled BF art when the URL is `null`.
 2. Read `name` for the story/landing title (e.g. "Həmrəylik kampaniyası") instead of hardcoding "Black Friday".
 3. Read `bannerTitle` for the homepage banner text overlay.
-4. `type` is still `"BLACK_FRIDAY"` — do **not** gate discount logic on campaign name/code.
+4. `type` is `"SEASONAL_SALE"` (was `"BLACK_FRIDAY"` before V118) — do **not** gate discount logic on `type`, name or code; a non-null response means a campaign is running.
 5. For the success screen: use `savedAmount` from checkout response with a locale string keyed on campaign `code` (`hemreyilik_2026`) or use `name` from the API.
 
 No mandatory app store release for pricing. Banner/story art stays BF-bundled until the app reads `bannerImageUrl`.
@@ -63,7 +63,7 @@ No mandatory app store release for pricing. Banner/story art stays BF-bundled un
 {
   "id": "945f75e5-7a2f-46c5-a509-1fda27dfa707",
   "code": "hemreyilik_2026",
-  "type": "BLACK_FRIDAY",
+  "type": "SEASONAL_SALE",
   "startsAt": "2026-12-01T00:00:00+04:00",
   "endsAt": "2026-12-31T23:59:59+04:00",
   "maxPercent": 30,

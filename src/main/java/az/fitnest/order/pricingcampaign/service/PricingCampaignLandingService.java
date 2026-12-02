@@ -72,6 +72,8 @@ public class PricingCampaignLandingService {
         });
         String resolvedLocale = copy.getLocale();
         Map<String, String> vars = Map.of(
+                "name", state.name() != null ? state.name() : c.getCode(),
+                "monthsList", monthsList(c),
                 "maxPercent", String.valueOf(c.getMaxPercent()),
                 "startsAt", formatDate(c.getStartsAt()),
                 "endsAt", formatDate(c.getEndsAt()),
@@ -95,7 +97,13 @@ public class PricingCampaignLandingService {
         return landingRepository.findByCampaignIdAndLocale(c.getId(), FALLBACK_LOCALE);
     }
 
-    /** Design-aligned defaults when the i18n table has no row (seed skipped / Hibernate-only schema). */
+    /** Discount tiers as "3, 6, 12" for copy templates; built from the campaign, never hardcoded. */
+    static String monthsList(PricingCampaign c) {
+        return c.getDiscounts().stream().map(PricingCampaignDiscount::getMonths).filter(m -> m != null && m > 1)
+                .sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    /** Generic defaults (name and tiers come from the campaign) when the i18n table has no row (seed skipped / Hibernate-only schema). */
     static PricingCampaignLandingI18n builtInCopy(UUID campaignId, String locale) {
         String loc = normalizeLocale(locale);
         PricingCampaignLandingI18n i = new PricingCampaignLandingI18n();
@@ -103,9 +111,9 @@ public class PricingCampaignLandingService {
         i.setLocale(loc);
         switch (loc) {
             case "en" -> {
-                i.setTitle("Black Friday");
+                i.setTitle("{name}");
                 i.setHeadline("Up to {maxPercent}% off!");
-                i.setSubtitle("Get 3, 6 and 12 month memberships at the Black Friday price.");
+                i.setSubtitle("Get {monthsList} month memberships at the {name} price.");
                 i.setOptionLabelTemplate("Get {months} months - {percent} % off");
                 i.setCtaTitle("Choose your plan");
                 i.setTermsJson("[\"Campaign is valid {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Baku time).\","
@@ -115,9 +123,9 @@ public class PricingCampaignLandingService {
                         + "\"The discount is applied automatically at payment.\"]");
             }
             case "ru" -> {
-                i.setTitle("Чёрная пятница");
+                i.setTitle("{name}");
                 i.setHeadline("Скидки до {maxPercent}%!");
-                i.setSubtitle("Приобретайте абонементы на 3, 6 и 12 месяцев по цене Чёрной пятницы.");
+                i.setSubtitle("Приобретайте абонементы на {monthsList} мес. по цене кампании «{name}».");
                 i.setOptionLabelTemplate("Купить на {months} мес. - скидка {percent} %");
                 i.setCtaTitle("Выбрать план");
                 i.setTermsJson("[\"Акция действует {startsAt}–{endsAt} ({endsAt} {endsAtTime}, время Баку).\","
@@ -128,9 +136,9 @@ public class PricingCampaignLandingService {
             }
             default -> {
                 i.setLocale(FALLBACK_LOCALE);
-                i.setTitle("Qara Cümə");
+                i.setTitle("{name}");
                 i.setHeadline("{maxPercent}%-dək endirim!");
-                i.setSubtitle("3, 6 və 12 aylıq abunəlikləri Qara Cümə qiyməti ilə al.");
+                i.setSubtitle("{monthsList} aylıq abunəlikləri {name} qiyməti ilə al.");
                 i.setOptionLabelTemplate("{months} aylıq al - {percent} % endirim");
                 i.setCtaTitle("Planını seç");
                 i.setTermsJson("[\"Kampaniya {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Bakı vaxtı) keçərlidir.\","

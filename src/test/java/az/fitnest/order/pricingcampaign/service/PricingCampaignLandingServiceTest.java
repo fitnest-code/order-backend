@@ -63,15 +63,14 @@ class PricingCampaignLandingServiceTest {
         campaign = PricingMathTest.campaign(PricingCampaignStatus.ACTIVE);
         campaign.setId(UUID.randomUUID());
         campaign.setCode("bf_2026");
-        campaign.setType(PricingCampaign.TYPE_BLACK_FRIDAY);
+        campaign.setType(PricingCampaign.TYPE_SEASONAL_SALE);
         campaign.setMaxPercent(30);
         // PricingMath.isActiveAt uses now(), so the window is relative rather than the fixed seed dates.
         campaign.setStartsAt(OffsetDateTime.now().minusDays(1));
         campaign.setEndsAt(OffsetDateTime.now().plusDays(1));
         campaign.getDiscounts().addAll(List.of(
                 PricingMathTest.tier(3, "20.00"), PricingMathTest.tier(6, "25.00"), PricingMathTest.tier(12, "30.00")));
-        lenient().when(campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE,
-                PricingCampaign.TYPE_BLACK_FRIDAY)).thenReturn(List.of(campaign));
+        lenient().when(campaignRepository.findByStatus(PricingCampaignStatus.ACTIVE)).thenReturn(List.of(campaign));
         lenient().when(promoCampaignRepository.findByCodeNormalized(any())).thenReturn(Optional.empty());
         lenient().when(translationService.getTranslatedValue(anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(null);
@@ -127,7 +126,7 @@ class PricingCampaignLandingServiceTest {
 
     @Test
     void inactiveCampaignReturnsEmpty() {
-        when(campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE, PricingCampaign.TYPE_BLACK_FRIDAY))
+        when(campaignRepository.findByStatus(PricingCampaignStatus.ACTIVE))
                 .thenReturn(List.of());
 
         assertTrue(service.findActiveLanding(42L, "AZ").isEmpty());
@@ -135,13 +134,15 @@ class PricingCampaignLandingServiceTest {
 
     @Test
     void missingDbCopyUsesBuiltInAzText() {
+        campaign.setNameAz("Həmrəylik kampaniyası");
         when(packageRepository.findByIsActiveTrueOrdered()).thenReturn(List.of(pkg(1L, "Gold", opt(21L, 3, "300"))));
         when(landingRepository.findByCampaignIdAndLocale(eq(campaign.getId()), anyString()))
                 .thenReturn(Optional.empty());
 
         CampaignLandingDto dto = service.findActiveLanding(null, "AZ").orElseThrow();
 
-        assertEquals("Qara Cümə", dto.header().title());
+        assertEquals("Həmrəylik kampaniyası", dto.header().title());
+        assertEquals("3, 6, 12 aylıq abunəlikləri Həmrəylik kampaniyası qiyməti ilə al.", dto.header().subtitle());
         assertEquals("Planını seç", dto.cta().title());
         assertEquals(5, dto.terms().size());
         assertEquals("3 aylıq al - 20 % endirim", dto.options().get(0).label());

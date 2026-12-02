@@ -41,7 +41,7 @@ public class PricingCampaignService {
     @Transactional(readOnly = true)
     public Optional<PricingCampaign> findActiveCampaign() {
         OffsetDateTime now = OffsetDateTime.now();
-        return campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE, PricingCampaign.TYPE_BLACK_FRIDAY)
+        return campaignRepository.findByStatus(PricingCampaignStatus.ACTIVE)
                 .stream()
                 .filter(c -> PricingMath.isActiveAt(c, now))
                 .max(Comparator.comparing(PricingCampaign::getStartsAt));
