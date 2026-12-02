@@ -17,7 +17,8 @@ import java.util.UUID;
 @NoArgsConstructor
 public class PricingCampaign {
 
-    public static final String TYPE_BLACK_FRIDAY = "BLACK_FRIDAY";
+    // Generic seasonal % sale (Black Friday, Həmrəylik, ...); campaigns are told apart by code/name.
+    public static final String TYPE_SEASONAL_SALE = "SEASONAL_SALE";
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -27,7 +28,7 @@ public class PricingCampaign {
     private String code;
 
     @Column(name = "type", nullable = false, length = 32)
-    private String type = TYPE_BLACK_FRIDAY;
+    private String type = TYPE_SEASONAL_SALE;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 16)

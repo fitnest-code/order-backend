@@ -63,7 +63,7 @@ class PricingCampaignLandingServiceTest {
         campaign = PricingMathTest.campaign(PricingCampaignStatus.ACTIVE);
         campaign.setId(UUID.randomUUID());
         campaign.setCode("bf_2026");
-        campaign.setType(PricingCampaign.TYPE_BLACK_FRIDAY);
+        campaign.setType(PricingCampaign.TYPE_SEASONAL_SALE);
         campaign.setMaxPercent(30);
         // PricingMath.isActiveAt uses now(), so the window is relative rather than the fixed seed dates.
         campaign.setStartsAt(OffsetDateTime.now().minusDays(1));
@@ -71,7 +71,7 @@ class PricingCampaignLandingServiceTest {
         campaign.getDiscounts().addAll(List.of(
                 PricingMathTest.tier(3, "20.00"), PricingMathTest.tier(6, "25.00"), PricingMathTest.tier(12, "30.00")));
         lenient().when(campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE,
-                PricingCampaign.TYPE_BLACK_FRIDAY)).thenReturn(List.of(campaign));
+                PricingCampaign.TYPE_SEASONAL_SALE)).thenReturn(List.of(campaign));
         lenient().when(promoCampaignRepository.findByCodeNormalized(any())).thenReturn(Optional.empty());
         lenient().when(translationService.getTranslatedValue(anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(null);
@@ -127,7 +127,7 @@ class PricingCampaignLandingServiceTest {
 
     @Test
     void inactiveCampaignReturnsEmpty() {
-        when(campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE, PricingCampaign.TYPE_BLACK_FRIDAY))
+        when(campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE, PricingCampaign.TYPE_SEASONAL_SALE))
                 .thenReturn(List.of());
 
         assertTrue(service.findActiveLanding(42L, "AZ").isEmpty());

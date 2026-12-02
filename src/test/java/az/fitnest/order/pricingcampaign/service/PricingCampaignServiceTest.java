@@ -50,13 +50,13 @@ class PricingCampaignServiceTest {
         campaign = PricingMathTest.campaign(PricingCampaignStatus.ACTIVE);
         campaign.setId(UUID.randomUUID());
         campaign.setCode("bf_2026");
-        campaign.setType(PricingCampaign.TYPE_BLACK_FRIDAY);
+        campaign.setType(PricingCampaign.TYPE_SEASONAL_SALE);
         campaign.setMaxPercent(30);
         campaign.setStartsAt(OffsetDateTime.now().minusDays(1));
         campaign.setEndsAt(OffsetDateTime.now().plusDays(1));
         campaign.getDiscounts().addAll(List.of(
                 PricingMathTest.tier(3, "20"), PricingMathTest.tier(6, "25"), PricingMathTest.tier(12, "30")));
-        lenient().when(campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE, PricingCampaign.TYPE_BLACK_FRIDAY))
+        lenient().when(campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE, PricingCampaign.TYPE_SEASONAL_SALE))
                 .thenReturn(List.of(campaign));
         lenient().when(promoCampaignRepository.findByCodeNormalized(any())).thenReturn(Optional.empty());
     }
