@@ -1,10 +1,8 @@
 package az.fitnest.order.service.homegym;
 
-import az.fitnest.order.client.CatalogServiceGrpcClient;
 import az.fitnest.order.config.HomeGymLimits;
 import az.fitnest.order.dto.homegym.HomeGymCheckInContext;
 import az.fitnest.order.dto.homegym.HomeGymCheckInResult;
-import az.fitnest.order.event.SubscriptionEvent;
 import az.fitnest.order.event.SubscriptionEventPublisher;
 import az.fitnest.order.exception.BadRequestException;
 import az.fitnest.order.model.entity.GymVisit;
@@ -12,9 +10,7 @@ import az.fitnest.order.model.entity.HomeGymConfirmationToken;
 import az.fitnest.order.model.entity.Subscription;
 import az.fitnest.order.model.entity.SubscriptionHomeGym;
 import az.fitnest.order.model.enums.CheckInDecision;
-import az.fitnest.order.model.enums.ConfirmationType;
 import az.fitnest.order.model.enums.EntryMode;
-import az.fitnest.order.model.enums.HomeGymEndReason;
 import az.fitnest.order.model.enums.HomeGymSource;
 import az.fitnest.order.model.enums.HomeGymStatus;
 import az.fitnest.order.model.enums.VisitEntryType;
@@ -39,7 +35,6 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,15 +44,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
  * QR decision engine matrix (R3, R5-R8, R14-R18, R21): home-gym entry, standard entry,
- * the two home-gym gates, the other-gym lock, the switch confirmation token and the
- * frozen-subscription paths.
+ * the two home-gym gates, the other-gym allowance and the frozen-subscription paths.
  */
 @ExtendWith(MockitoExtension.class)
 class HomeGymCheckInDecisionTest {
@@ -74,7 +67,6 @@ class HomeGymCheckInDecisionTest {
     @Mock private SubscriptionHomeGymRepository homeGymRepository;
     @Mock private HomeGymConfirmationTokenRepository confirmationTokenRepository;
     @Mock private GymVisitRepository gymVisitRepository;
-    @Mock private CatalogServiceGrpcClient catalogClient;
     @Mock private HomeGymPeriodCalculator periodCalculator;
     @Mock private SubscriptionEventPublisher eventPublisher;
     @Mock private HomeGymLimits homeGymLimits;
@@ -111,35 +103,7 @@ class HomeGymCheckInDecisionTest {
     // ------------------------------------------------------------------
 
     @Test
-    void anotherGymWhileHomeGymIsActiveRequiresConfirmation() {
-        Subscription subscription = subscription(EntryMode.HOME_GYM);
-        givenLockedSubscription(subscription);
-        SubscriptionHomeGym active = activeHomeGym();
-        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));
-        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndTypeAndGym(
-                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED, 100L)).thenReturn(3L);
-        when(catalogClient.getHomeGymInfo(100L, 3L)).thenReturn(homeGymInfo("FitZone"));
-
-        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
-
-        assertFalse(result.success());
-        assertEquals(CheckInDecision.CONFIRMATION_REQUIRED, result.decision());
-        assertEquals("home_gym.switch_warning", result.messageKey());
-        assertEquals("SWITCH_TO_STANDARD", result.confirmationType());
-        assertNotNull(result.confirmationToken());
-        assertEquals(offset(NOW.plusMinutes(5)), result.confirmationExpiresAt());
-        assertEquals("FitZone", result.homeGymName());
-        assertEquals(100L, result.homeGymId());
-        assertEquals(200L, result.targetGymId());
-        assertEquals(3, result.homeVisitsThisPeriod());
-        verify(confirmationTokenRepository).save(any(HomeGymConfirmationToken.class));
-        verify(gymVisitRepository, never()).save(any(GymVisit.class));
-        // H-09: a cancelled warning is not a rejection; nothing may reach the history.
-        verifyNoInteractions(attemptRecorder);
-    }
-
-    @Test
-    void confirmedSwitchEndsTheHomeGymAndStartsStandardMode() {
+    void anotherGymWhileHomeGymIsActiveIsAllowed() {
         Subscription subscription = subscription(EntryMode.HOME_GYM);
         subscription.setRemainingLimit(10);
         givenLockedSubscription(subscription);
@@ -149,84 +113,88 @@ class HomeGymCheckInDecisionTest {
                 5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED, 100L)).thenReturn(3L);
         when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
                 5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(3L);
-        when(catalogClient.getHomeGymInfo(100L, 3L)).thenReturn(homeGymInfo("FitZone"));
-        HomeGymConfirmationToken token = token(NOW.plusMinutes(4), NOW.minusMinutes(1));
-        when(confirmationTokenRepository.findByTokenAndUsedAtIsNull(TOKEN)).thenReturn(Optional.of(token));
-        when(gymVisitRepository.findFirstBySubscriptionIdAndGymIdAndEntryTypeOrderByCheckedInAtDesc(
-                5L, 100L, VisitEntryType.HOME_UNLIMITED)).thenReturn(Optional.empty());
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertTrue(result.success());
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals("home_gym.standard_mode.note", result.messageKey());
+        assertEquals(VisitEntryType.STANDARD, result.entryType());
+        assertEquals(55L, result.visitId());
+        assertEquals(100L, result.homeGymId());
+        assertEquals(1, result.standardVisitsUsed());
+        assertEquals(12, result.standardVisitsLimit());
+        assertEquals(3, result.homeVisitsThisPeriod());
+        // The home gym is untouched: no switch to standard mode.
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        assertNull(active.getEndedAt());
+        assertEquals(EntryMode.HOME_GYM, subscription.getEntryMode());
+        assertEquals(9, subscription.getRemainingLimit());
+        verify(gymVisitRepository).save(any(GymVisit.class));
+        verify(homeGymRepository, never()).save(any(SubscriptionHomeGym.class));
+        verify(confirmationTokenRepository, never()).save(any(HomeGymConfirmationToken.class));
+        verify(eventPublisher).publishSubscriptionEvent(9L, "CHECKIN", 5L);
+    }
+
+    @Test
+    void anotherGymIsAllowedUntilTheTwelfthVisitOfThePeriod() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        givenLockedSubscription(subscription);
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(activeHomeGym()));
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndTypeAndGym(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED, 100L)).thenReturn(3L);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(3L);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.STANDARD)).thenReturn(8L);
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertTrue(result.success());
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(9, result.standardVisitsUsed());
+        verify(gymVisitRepository).save(any(GymVisit.class));
+    }
+
+    @Test
+    void anotherGymIsRejectedOnceTheTwelfthVisitOfThePeriodIsReached() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        givenLockedSubscription(subscription);
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(activeHomeGym()));
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndTypeAndGym(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED, 100L)).thenReturn(3L);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(3L);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.STANDARD)).thenReturn(9L);
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertFalse(result.success());
+        assertEquals(CheckInDecision.VISIT_LIMIT_EXCEEDED, result.decision());
+        assertEquals("qr.limit_reached", result.messageKey());
+        assertEquals(offset(PERIOD_ENDS), result.renewsAt());
+        assertEquals(100L, result.homeGymId());
+        assertEquals(200L, result.targetGymId());
+        verify(gymVisitRepository, never()).save(any(GymVisit.class));
+        verify(attemptRecorder).record(any(), any(), any(), any(), any(),
+                eq(VisitRejectCode.STANDARD_LIMIT_REACHED), any(), any());
+    }
+
+    @Test
+    void legacyConfirmationParametersNoLongerSwitchTheHomeGym() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = activeHomeGym();
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));
 
         HomeGymCheckInResult result = service.checkIn(context(200L, SWITCH, TOKEN));
 
         assertTrue(result.success());
         assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
-        assertEquals(VisitEntryType.STANDARD, result.entryType());
-        assertEquals(55L, result.visitId());
-        assertNull(result.homeGymId());
-        // R5: the three home visits of the month start counting against the standard limit.
-        assertEquals(4, result.standardVisitsUsed());
-
-        assertEquals(HomeGymStatus.REMOVED_BY_SWITCH, active.getStatus());
-        assertEquals(HomeGymEndReason.SWITCH, active.getEndReason());
-        assertEquals(NOW, active.getEndedAt());
-        assertEquals(55L, active.getEndReasonVisitId());
-        assertEquals(EntryMode.STANDARD, subscription.getEntryMode());
-        assertEquals(9, subscription.getRemainingLimit());
-        assertEquals(NOW, token.getUsedAt());
-        verify(eventPublisher).publishSubscriptionEvent(eq(9L), eq("HOME_GYM_REMOVED_BY_SWITCH"),
-                eq(5L), any(SubscriptionEvent.class));
-    }
-
-    @Test
-    void expiredConfirmationTokenIsBurnedAndAnewOneIsIssued() {
-        Subscription subscription = subscription(EntryMode.HOME_GYM);
-        givenLockedSubscription(subscription);
-        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(activeHomeGym()));
-        when(catalogClient.getHomeGymInfo(100L, 3L)).thenReturn(homeGymInfo("FitZone"));
-        HomeGymConfirmationToken expired = token(NOW.minusMinutes(1), NOW.minusMinutes(6));
-        when(confirmationTokenRepository.findByTokenAndUsedAtIsNull(TOKEN)).thenReturn(Optional.of(expired));
-
-        HomeGymCheckInResult result = service.checkIn(context(200L, SWITCH, TOKEN));
-
-        assertEquals(CheckInDecision.CONFIRMATION_REQUIRED, result.decision());
-        assertEquals(NOW, expired.getUsedAt());
-        // Burned token + freshly issued token.
-        verify(confirmationTokenRepository, times(2)).save(any(HomeGymConfirmationToken.class));
-        verify(gymVisitRepository, never()).save(any(GymVisit.class));
-    }
-
-    @Test
-    void homeVisitAfterTheWarningInvalidatesTheToken() {
-        Subscription subscription = subscription(EntryMode.HOME_GYM);
-        givenLockedSubscription(subscription);
-        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(activeHomeGym()));
-        when(catalogClient.getHomeGymInfo(100L, 3L)).thenReturn(homeGymInfo("FitZone"));
-        HomeGymConfirmationToken token = token(NOW.plusMinutes(4), NOW.minusMinutes(10));
-        when(confirmationTokenRepository.findByTokenAndUsedAtIsNull(TOKEN)).thenReturn(Optional.of(token));
-        when(gymVisitRepository.findFirstBySubscriptionIdAndGymIdAndEntryTypeOrderByCheckedInAtDesc(
-                5L, 100L, VisitEntryType.HOME_UNLIMITED))
-                .thenReturn(Optional.of(visit(70L, 100L, VisitEntryType.HOME_UNLIMITED, NOW.minusMinutes(5))));
-
-        HomeGymCheckInResult result = service.checkIn(context(200L, SWITCH, TOKEN));
-
-        assertEquals(CheckInDecision.CONFIRMATION_REQUIRED, result.decision());
-        assertEquals(NOW, token.getUsedAt());
-        verify(gymVisitRepository, never()).save(any(GymVisit.class));
-    }
-
-    @Test
-    void tokenIssuedForAnotherGymIsRejected() {
-        Subscription subscription = subscription(EntryMode.HOME_GYM);
-        givenLockedSubscription(subscription);
-        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(activeHomeGym()));
-        when(catalogClient.getHomeGymInfo(100L, 3L)).thenReturn(homeGymInfo("FitZone"));
-        HomeGymConfirmationToken token = token(NOW.plusMinutes(4), NOW.minusMinutes(1));
-        token.setTargetGymId(300L);
-        when(confirmationTokenRepository.findByTokenAndUsedAtIsNull(TOKEN)).thenReturn(Optional.of(token));
-
-        HomeGymCheckInResult result = service.checkIn(context(200L, SWITCH, TOKEN));
-
-        assertEquals(CheckInDecision.CONFIRMATION_REQUIRED, result.decision());
-        assertEquals(NOW, token.getUsedAt());
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        assertEquals(EntryMode.HOME_GYM, subscription.getEntryMode());
+        verifyNoInteractions(confirmationTokenRepository);
     }
 
     // ------------------------------------------------------------------
@@ -559,33 +527,7 @@ class HomeGymCheckInDecisionTest {
                 .build();
     }
 
-    private static HomeGymConfirmationToken token(LocalDateTime expiresAt, LocalDateTime createdAt) {
-        return HomeGymConfirmationToken.builder()
-                .id(11L)
-                .token(TOKEN)
-                .userId(9L)
-                .subscriptionId(5L)
-                .targetGymId(200L)
-                .confirmationType(ConfirmationType.SWITCH_TO_STANDARD)
-                .createdAt(createdAt)
-                .expiresAt(expiresAt)
-                .build();
-    }
-
-    private static GymVisit visit(Long id, Long gymId, VisitEntryType type, LocalDateTime checkedInAt) {
-        return GymVisit.builder()
-                .id(id)
-                .gymId(gymId)
-                .entryType(type)
-                .checkedInAt(checkedInAt)
-                .build();
-    }
-
-    private static CatalogServiceGrpcClient.HomeGymInfo homeGymInfo(String name) {
-        return new CatalogServiceGrpcClient.HomeGymInfo(true, name, true, true, null);
-    }
-
-    /** Matches the SubscriptionEvent published on a switch (only userId/action/id matter). */
+    /** Baku offset for the given local date-time. */
     private static OffsetDateTime offset(LocalDateTime value) {
         return value == null ? null : value.atZone(HomeGymPeriodCalculator.BAKU).toOffsetDateTime();
     }
