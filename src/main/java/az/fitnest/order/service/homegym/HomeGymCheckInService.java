@@ -1,58 +1,43 @@
 package az.fitnest.order.service.homegym;
 
-import az.fitnest.order.client.CatalogServiceGrpcClient;
 import az.fitnest.order.config.HomeGymLimits;
 import az.fitnest.order.dto.homegym.HomeGymCheckInContext;
 import az.fitnest.order.dto.homegym.HomeGymCheckInResult;
-import az.fitnest.order.event.SubscriptionEvent;
 import az.fitnest.order.event.SubscriptionEventPublisher;
 import az.fitnest.order.model.entity.GymVisit;
-import az.fitnest.order.model.entity.HomeGymConfirmationToken;
 import az.fitnest.order.model.entity.Subscription;
 import az.fitnest.order.model.entity.SubscriptionHomeGym;
 import az.fitnest.order.model.enums.CheckInDecision;
-import az.fitnest.order.model.enums.ConfirmationType;
 import az.fitnest.order.model.enums.EntryMode;
-import az.fitnest.order.model.enums.HomeGymEndReason;
-import az.fitnest.order.model.enums.HomeGymStatus;
 import az.fitnest.order.model.enums.VisitEntryType;
 import az.fitnest.order.model.enums.VisitRejectCode;
 import az.fitnest.order.repository.GymVisitRepository;
-import az.fitnest.order.repository.HomeGymConfirmationTokenRepository;
 import az.fitnest.order.repository.SubscriptionHomeGymRepository;
 import az.fitnest.order.repository.SubscriptionRepository;
 import az.fitnest.order.service.visithistory.VisitAttemptRecorder;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
  * QR check-in decision engine (spec R3, R5-R8, R11, R14-R18).
  *
  * <p>Catalog resolves the time-slot rule and price snapshot before calling order. This
- * service performs the stateful part: home-gym vs standard entry, the R5 switch warning,
- * counter maintenance and the atomic HOME_GYM -> STANDARD transition.
+ * service performs the stateful part: home-gym vs standard entry, the R5 other-gym
+ * allowance and counter maintenance.
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class HomeGymCheckInService {
-
-    public static final String CONFIRMATION_SWITCH_TO_STANDARD = "SWITCH_TO_STANDARD";
-    private static final int CONFIRMATION_TTL_MINUTES = 5;
 
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionHomeGymRepository homeGymRepository;
-    private final HomeGymConfirmationTokenRepository confirmationTokenRepository;
     private final GymVisitRepository gymVisitRepository;
-    private final CatalogServiceGrpcClient catalogClient;
     private final HomeGymPeriodCalculator periodCalculator;
     private final SubscriptionEventPublisher eventPublisher;
     private final HomeGymLimits homeGymLimits;
@@ -191,60 +176,29 @@ public class HomeGymCheckInService {
         }
 
         // 2. Another gym with an active home gym: R5/R6.
+        // The home gym stays active. Another gym is a normal standard entry that consumes
+        // the monthly general allowance; only once that allowance is used up (or the home
+        // gym already reached the other-gyms lock threshold) does the QR get rejected.
         if (active != null) {
             if (homeVisits >= config.otherGymsLockThreshold()) {
                 recordReject(subscription, gymId, context, VisitRejectCode.OTHER_GYMS_LOCKED, now);
                 return otherGymsLocked(subscription, gymId, active, homeVisits, standardVisitsUsed, limit, periodStart);
             }
-            if (totalVisits >= limit) {
+            int generalLimit = Math.min(limit, config.standardMonthlyLimit());
+            if (totalVisits >= generalLimit) {
                 recordReject(subscription, gymId, context, VisitRejectCode.STANDARD_LIMIT_REACHED, now);
-                return limitExceeded(subscription, gymId, active, limit, standardVisitsUsed, homeVisits,
-                        periodStart, now);
-            }
-            String confirmation = context.confirmation();
-            boolean confirmed = CONFIRMATION_SWITCH_TO_STANDARD.equalsIgnoreCase(confirmation);
-            if (!confirmed) {
-                return confirmationRequired(subscription, gymId, active, homeVisits, standardVisitsUsed, limit, now);
-            }
-            HomeGymConfirmationToken token = validateConfirmationToken(
-                    context, subscription, active, homeVisits, now, config);
-            if (token == null) {
-                return confirmationRequired(subscription, gymId, active, homeVisits, standardVisitsUsed, limit, now);
-            }
-            if (totalVisits >= limit) {
-                recordReject(subscription, gymId, context, VisitRejectCode.STANDARD_LIMIT_REACHED, now);
-                return limitExceeded(subscription, gymId, active, limit, standardVisitsUsed, homeVisits,
+                return limitExceeded(subscription, gymId, active, generalLimit, standardVisitsUsed, homeVisits,
                         periodStart, now);
             }
 
-            token.setUsedAt(now);
-            confirmationTokenRepository.save(token);
-
-            // R5: HOME_GYM -> STANDARD and the visit are written in the same transaction.
             GymVisit visit = recordVisit(subscription, gymId, active.getGymId(), periodStart, now,
                     VisitEntryType.STANDARD, context, true);
-            String homeGymName = active.getGymId().equals(gymId) ? null
-                    : safeGymName(active.getGymId(), subscription.getPackageId());
-            active.setStatus(HomeGymStatus.REMOVED_BY_SWITCH);
-            active.setEndedAt(now);
-            active.setEndReason(HomeGymEndReason.SWITCH);
-            active.setEndReasonVisitId(visit.getId());
-            homeGymRepository.save(active);
-
-            subscription.setEntryMode(EntryMode.STANDARD);
             decrementRemainingLimit(subscription, false);
             subscriptionRepository.save(subscription);
-
-            SubscriptionEvent event = new SubscriptionEvent(subscription.getUserId(),
-                    "HOME_GYM_REMOVED_BY_SWITCH", subscription.getSubscriptionId());
-            event.setGymId(active.getGymId());
-            event.setPreviousGymId(active.getGymId());
-            event.setGymName(homeGymName);
-            eventPublisher.publishSubscriptionEvent(subscription.getUserId(), event.getAction(),
-                    subscription.getSubscriptionId(), event);
+            publishCheckIn(subscription, false);
 
             return entered(CheckInDecision.ENTERED_STANDARD, VisitEntryType.STANDARD, visit,
-                    null, totalVisits + 1, limit, homeVisits, EntryMode.STANDARD);
+                    active.getGymId(), standardVisitsUsed + 1, generalLimit, homeVisits, mode);
         }
 
         // 3. Standard mode / no home gym yet.
@@ -346,31 +300,6 @@ public class HomeGymCheckInService {
                 null);
     }
 
-    private HomeGymCheckInResult confirmationRequired(Subscription subscription, Long gymId,
-                                                      SubscriptionHomeGym active, long homeVisits,
-                                                      long standardVisits, int limit, LocalDateTime now) {
-        HomeGymConfirmationToken token = createToken(subscription, gymId, now);
-        String homeGymName = safeGymName(active.getGymId(), subscription.getPackageId());
-        return new HomeGymCheckInResult(
-                false,
-                CheckInDecision.CONFIRMATION_REQUIRED,
-                "home_gym.switch_warning",
-                null,
-                null,
-                active.getGymId(),
-                gymId,
-                standardVisits,
-                limit,
-                homeVisits,
-                null,
-                null,
-                ConfirmationType.SWITCH_TO_STANDARD.name(),
-                token.getToken(),
-                periodCalculator.toOffset(token.getExpiresAt()),
-                homeGymName,
-                null);
-    }
-
     /** R21: the home gym already had its one visit of the Baku calendar day. */
     private HomeGymCheckInResult dailyLimitReached(Subscription subscription, SubscriptionHomeGym active,
                                                    long homeVisits, long standardVisits, int limit,
@@ -419,66 +348,6 @@ public class HomeGymCheckInService {
                 null,
                 null,
                 null);
-    }
-
-    // ------------------------------------------------------------------
-    // Token handling
-    // ------------------------------------------------------------------
-
-    private HomeGymConfirmationToken createToken(Subscription subscription, Long targetGymId, LocalDateTime now) {
-        HomeGymConfirmationToken token = HomeGymConfirmationToken.builder()
-                .token("c-" + UUID.randomUUID())
-                .userId(subscription.getUserId())
-                .subscriptionId(subscription.getSubscriptionId())
-                .targetGymId(targetGymId)
-                .confirmationType(ConfirmationType.SWITCH_TO_STANDARD)
-                .createdAt(now)
-                .expiresAt(now.plusMinutes(CONFIRMATION_TTL_MINUTES))
-                .build();
-        return confirmationTokenRepository.save(token);
-    }
-
-    /**
-     * A token is valid only when the conditions it was issued for are unchanged:
-     * same user/subscription/target gym, not expired, not used, and no home-gym visit
-     * happened after the warning was shown (spec "Kənar hallar").
-     */
-    private HomeGymConfirmationToken validateConfirmationToken(HomeGymCheckInContext context,
-                                                               Subscription subscription,
-                                                               SubscriptionHomeGym active,
-                                                               long homeVisits,
-                                                               LocalDateTime now,
-                                                               HomeGymLimits.Snapshot config) {
-        String raw = context.confirmationToken();
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        Optional<HomeGymConfirmationToken> found = confirmationTokenRepository.findByTokenAndUsedAtIsNull(raw);
-        if (found.isEmpty()) {
-            return null;
-        }
-        HomeGymConfirmationToken token = found.get();
-        boolean matches = token.getUserId().equals(subscription.getUserId())
-                && token.getSubscriptionId().equals(subscription.getSubscriptionId())
-                && token.getTargetGymId().equals(context.gymId())
-                && token.getConfirmationType() == ConfirmationType.SWITCH_TO_STANDARD;
-        boolean usable = matches && !token.getExpiresAt().isBefore(now)
-                && homeVisits < config.otherGymsLockThreshold();
-        if (usable) {
-            Optional<GymVisit> latestHomeVisit = gymVisitRepository
-                    .findFirstBySubscriptionIdAndGymIdAndEntryTypeOrderByCheckedInAtDesc(
-                            subscription.getSubscriptionId(), active.getGymId(),
-                            VisitEntryType.HOME_UNLIMITED);
-            usable = latestHomeVisit.isEmpty()
-                    || !latestHomeVisit.get().getCheckedInAt().isAfter(token.getCreatedAt());
-        }
-        if (!usable) {
-            // Stale or invalid tokens are single-use as well: burn them and re-issue.
-            token.setUsedAt(now);
-            confirmationTokenRepository.save(token);
-            return null;
-        }
-        return token;
     }
 
     // ------------------------------------------------------------------
@@ -581,15 +450,6 @@ public class HomeGymCheckInService {
             return a.getStartAt().compareTo(b.getStartAt());
         }
         return 0;
-    }
-
-    private String safeGymName(Long gymId, Long packageId) {
-        try {
-            return catalogClient.getHomeGymInfo(gymId, packageId).name();
-        } catch (Exception e) {
-            log.debug("Could not resolve gym name for {}: {}", gymId, e.getMessage());
-            return null;
-        }
     }
 
     private String messageKey(CheckInDecision decision) {
