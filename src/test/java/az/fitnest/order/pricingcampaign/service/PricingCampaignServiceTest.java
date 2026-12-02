@@ -56,7 +56,7 @@ class PricingCampaignServiceTest {
         campaign.setEndsAt(OffsetDateTime.now().plusDays(1));
         campaign.getDiscounts().addAll(List.of(
                 PricingMathTest.tier(3, "20"), PricingMathTest.tier(6, "25"), PricingMathTest.tier(12, "30")));
-        lenient().when(campaignRepository.findByStatusAndType(PricingCampaignStatus.ACTIVE, PricingCampaign.TYPE_SEASONAL_SALE))
+        lenient().when(campaignRepository.findByStatus(PricingCampaignStatus.ACTIVE))
                 .thenReturn(List.of(campaign));
         lenient().when(promoCampaignRepository.findByCodeNormalized(any())).thenReturn(Optional.empty());
     }

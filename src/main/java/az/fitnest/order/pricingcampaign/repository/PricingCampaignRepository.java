@@ -11,7 +11,7 @@ import java.util.UUID;
 public interface PricingCampaignRepository extends JpaRepository<PricingCampaign, UUID> {
 
     // The time window is checked in PricingMath (testable); only the few ACTIVE rows are loaded.
-    List<PricingCampaign> findByStatusAndType(PricingCampaignStatus status, String type);
+    List<PricingCampaign> findByStatus(PricingCampaignStatus status);
 
     Optional<PricingCampaign> findByCode(String code);
 }

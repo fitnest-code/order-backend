@@ -73,7 +73,7 @@ public class PricingCampaignAdminService {
     public AdminPricingCampaignResponse activate(UUID id) {
         PricingCampaign c = find(id);
         // Two overlapping ACTIVE campaigns would make "which discount applies" ambiguous.
-        boolean overlap = repository.findByStatusAndType(PricingCampaignStatus.ACTIVE, c.getType()).stream()
+        boolean overlap = repository.findByStatus(PricingCampaignStatus.ACTIVE).stream()
                 .anyMatch(o -> !o.getId().equals(id)
                         && o.getStartsAt().isBefore(c.getEndsAt()) && c.getStartsAt().isBefore(o.getEndsAt()));
         if (overlap) throw new ConflictException("error.campaign_window_overlap");

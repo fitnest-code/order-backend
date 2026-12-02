@@ -81,6 +81,9 @@ class PricingMathTest {
             assertFalse(PricingMath.isActiveAt(c, START.plusDays(1)), s.name());
         }
         assertFalse(PricingMath.isActiveAt(null, START));
+        // Type is only a label: a legacy BLACK_FRIDAY row (pre-V118) is still a running campaign.
+        active.setType("BLACK_FRIDAY");
+        assertTrue(PricingMath.isActiveAt(active, START));
     }
 
     @Test

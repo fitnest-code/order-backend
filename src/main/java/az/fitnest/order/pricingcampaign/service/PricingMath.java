@@ -53,7 +53,6 @@ public final class PricingMath {
     public static boolean isActiveAt(PricingCampaign campaign, OffsetDateTime now) {
         return campaign != null
                 && campaign.getStatus() == PricingCampaignStatus.ACTIVE
-                && PricingCampaign.TYPE_SEASONAL_SALE.equals(campaign.getType())
                 && !now.isBefore(campaign.getStartsAt())
                 && !now.isAfter(campaign.getEndsAt());
     }
