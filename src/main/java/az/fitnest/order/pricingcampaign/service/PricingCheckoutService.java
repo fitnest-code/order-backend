@@ -315,7 +315,7 @@ public class PricingCheckoutService {
             throw new BadRequestException("error.duration_config_not_found");
         }
         PricingCampaign campaign = campaignService.applicableCampaign(userId).orElse(null);
-        PricingDto pricing = campaignService.computePricing(option.getPriceStandard(), option.getDurationMonths(), campaign);
+        PricingDto pricing = campaignService.computePricing(option.getPriceStandard(), option.getDurationMonths(), campaign, packageId);
         CheckoutPreviewResponseV2.FitCoinPart fitCoin = fitCoin(userId, useFitCoin, pricing.finalPrice());
         BigDecimal total = pricing.finalPrice().subtract(fitCoin.usedAmount());
         return new Quote(pkg, option, pricing, fitCoin, total.max(BigDecimal.ZERO));

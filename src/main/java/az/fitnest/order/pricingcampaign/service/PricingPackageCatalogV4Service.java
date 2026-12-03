@@ -37,7 +37,7 @@ public class PricingPackageCatalogV4Service {
                 .sorted(Comparator.comparing(PackageOption::getDurationMonths))
                 // List price is priceStandard only; priceDiscounted is a legacy field Black Friday ignores.
                 .map(o -> new PackageOptionV4Dto(o.getId(), o.getDurationMonths(),
-                        campaignService.computePricing(o.getPriceStandard(), o.getDurationMonths(), campaign)))
+                        campaignService.computePricing(o.getPriceStandard(), o.getDurationMonths(), campaign, p.getId())))
                 .toList();
         return new PackageV4Dto(p.getId(), p.getName(), p.getCurrency(), p.getSortOrder(), options);
     }

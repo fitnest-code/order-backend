@@ -38,9 +38,26 @@ public final class PricingMath {
 
     /** Tier percent for a duration; month 1 (and any unlisted duration) is 0%. */
     public static BigDecimal percentFor(List<PricingCampaignDiscount> discounts, int months) {
+        return percentFor(discounts, months, null);
+    }
+
+    /**
+     * Tier percent for a duration and package. Package-specific row wins over global (packageId null).
+     * Month 1 (and any unlisted duration) is 0%.
+     */
+    public static BigDecimal percentFor(List<PricingCampaignDiscount> discounts, int months, Long packageId) {
         if (months <= 1 || discounts == null) return BigDecimal.ZERO;
+        if (packageId != null) {
+            BigDecimal specific = discounts.stream()
+                    .filter(d -> d.getMonths() != null && d.getMonths() == months
+                            && packageId.equals(d.getPackageId()))
+                    .map(PricingCampaignDiscount::getPercent)
+                    .findFirst()
+                    .orElse(null);
+            if (specific != null) return specific;
+        }
         return discounts.stream()
-                .filter(d -> d.getMonths() != null && d.getMonths() == months)
+                .filter(d -> d.getMonths() != null && d.getMonths() == months && d.getPackageId() == null)
                 .map(PricingCampaignDiscount::getPercent)
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
