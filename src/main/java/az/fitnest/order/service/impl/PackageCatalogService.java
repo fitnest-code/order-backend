@@ -237,7 +237,7 @@ public class PackageCatalogService {
         Integer months = option.getDurationMonths();
 
         if (campaign != null && base != null && months != null && months > 0) {
-            PricingDto pricing = pricingCampaignService.computePricing(base, months, campaign);
+            PricingDto pricing = pricingCampaignService.computePricing(base, months, campaign, pkg.getId());
             if (pricing.campaignApplied()) {
                 BigDecimal fin = pricing.finalPrice();
                 return new PriceView(

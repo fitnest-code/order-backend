@@ -157,15 +157,24 @@ public class PricingCampaignAdminService {
             e.setCampaign(c);
             e.setMonths(d.months());
             e.setPercent(d.percent());
+            e.setPackageId(d.packageId());
             c.getDiscounts().add(e);
         });
     }
 
     private static void validateTiers(AdminPricingCampaignRequest r) {
-        long distinct = r.discounts().stream().map(PricingDiscountDto::months).filter(Objects::nonNull).distinct().count();
-        boolean bad = distinct != r.discounts().size() || r.discounts().stream().anyMatch(d ->
-                d.months() == null || d.months() < 2 || d.percent() == null
-                        || d.percent().signum() < 0 || d.percent().compareTo(BigDecimal.valueOf(r.maxPercent())) > 0);
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        boolean bad = r.discounts().isEmpty();
+        for (PricingDiscountDto d : r.discounts()) {
+            if (d.months() == null || d.months() < 2 || d.percent() == null
+                    || d.percent().signum() < 0 || d.percent().compareTo(BigDecimal.valueOf(r.maxPercent())) > 0) {
+                bad = true;
+            }
+            String key = d.months() + ":" + (d.packageId() == null ? "all" : d.packageId());
+            if (!keys.add(key)) {
+                bad = true;
+            }
+        }
         if (bad) throw new BadRequestException("error.campaign_invalid_discounts");
     }
 
@@ -186,7 +195,7 @@ public class PricingCampaignAdminService {
     private AdminPricingCampaignResponse toResponse(PricingCampaign c) {
         return new AdminPricingCampaignResponse(c.getId(), c.getCode(), c.getType(), c.getStatus().name(),
                 c.getStartsAt(), c.getEndsAt(), c.getMaxPercent(),
-                c.getDiscounts().stream().map(d -> new PricingDiscountDto(d.getMonths(), d.getPercent())).toList(),
+                c.getDiscounts().stream().map(d -> new PricingDiscountDto(d.getMonths(), d.getPercent(), d.getPackageId())).toList(),
                 new Localized(c.getNameAz(), c.getNameRu(), c.getNameEn()),
                 new Localized(c.getBannerTitleAz(), c.getBannerTitleRu(), c.getBannerTitleEn()),
                 c.getBannerImageUrl(), c.getBannerImageUrlDark(), c.getStoryImageUrl(),

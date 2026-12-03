@@ -79,12 +79,22 @@ public class PricingCampaignService {
 
     @Transactional(readOnly = true)
     public PricingDto computePricing(BigDecimal listPrice, int months, Long userId) {
-        return computePricing(listPrice, months, applicableCampaign(userId).orElse(null));
+        return computePricing(listPrice, months, applicableCampaign(userId).orElse(null), null);
+    }
+
+    @Transactional(readOnly = true)
+    public PricingDto computePricing(BigDecimal listPrice, int months, Long userId, Long packageId) {
+        return computePricing(listPrice, months, applicableCampaign(userId).orElse(null), packageId);
     }
 
     /** Overload for callers pricing many options: resolve the campaign once, then reuse it. */
     public PricingDto computePricing(BigDecimal listPrice, int months, PricingCampaign campaign) {
-        BigDecimal percent = campaign == null ? BigDecimal.ZERO : PricingMath.percentFor(campaign.getDiscounts(), months);
+        return computePricing(listPrice, months, campaign, null);
+    }
+
+    public PricingDto computePricing(BigDecimal listPrice, int months, PricingCampaign campaign, Long packageId) {
+        BigDecimal percent = campaign == null ? BigDecimal.ZERO
+                : PricingMath.percentFor(campaign.getDiscounts(), months, packageId);
         boolean applied = percent.signum() > 0;
         BigDecimal list = PricingMath.round2(listPrice);
         BigDecimal fin = applied ? PricingMath.finalPrice(list, percent) : list;
@@ -119,7 +129,7 @@ public class PricingCampaignService {
         boolean eligible = userId == null || PricingMath.isEligible(hasBakcell20Grant(userId));
         boolean pending = userId != null && subscriptionRepository.existsByUserIdAndStatusIn(userId, QUEUED);
         List<PricingDiscountDto> tiers = c.getDiscounts().stream()
-                .map(d -> new PricingDiscountDto(d.getMonths(), d.getPercent())).toList();
+                .map(d -> new PricingDiscountDto(d.getMonths(), d.getPercent(), d.getPackageId())).toList();
         NextPurchaseOfferDto offer = new NextPurchaseOfferDto(
                 PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used), c.getId(), tiers);
         return new ActivePricingCampaignDto(c.getId(), c.getCode(), c.getType(), c.getStartsAt(), c.getEndsAt(),
@@ -176,7 +186,7 @@ public class PricingCampaignService {
                 .flatMap(p -> p.getOptions().stream()
                         .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && o.getPriceStandard() != null
                                 && o.getDurationMonths() != null && o.getDurationMonths() > 0)
-                        .map(o -> new Candidate(computePricing(o.getPriceStandard(), o.getDurationMonths(), campaign),
+                        .map(o -> new Candidate(computePricing(o.getPriceStandard(), o.getDurationMonths(), campaign, p.getId()),
                                 o.getDurationMonths(), currencyOf(p))))
                 .min(Comparator.comparing(c -> c.pricing().monthlyPrice()))
                 .map(c -> new StartingFromDto(c.pricing().monthlyPrice(), c.pricing().monthlyListPrice(),

@@ -200,7 +200,7 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
                         // Legacy payment (gym epoint/ABB/BOB init) re-quotes here — must match BF checkout,
                         // not raw price_discounted, or display (v1 campaign) and charge diverge.
                         Long userId = request.getUserId() == 0 ? null : request.getUserId();
-                        double amount = resolveChargeAmount(optEntity, userId);
+                        double amount = resolveChargeAmount(optEntity, userId, pkg.getId());
                         String currency = pkg.getCurrency() != null ? pkg.getCurrency() : "AZN";
                         GetOptionDetailsResponse response = GetOptionDetailsResponse.newBuilder()
                             .setAmount(amount)
@@ -228,11 +228,11 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
      * Same rule as {@code PricingCheckoutService}: campaign final from priceStandard when applicable;
      * otherwise legacy {@code priceDiscounted ?: priceStandard}.
      */
-    double resolveChargeAmount(PackageOption option, Long userId) {
+    double resolveChargeAmount(PackageOption option, Long userId, Long packageId) {
         BigDecimal standard = option.getPriceStandard();
         Integer months = option.getDurationMonths();
         if (standard != null && months != null && months > 0) {
-            PricingDto pricing = pricingCampaignService.computePricing(standard, months, userId);
+            PricingDto pricing = pricingCampaignService.computePricing(standard, months, userId, packageId);
             if (pricing.campaignApplied() && pricing.finalPrice() != null) {
                 return pricing.finalPrice().doubleValue();
             }

@@ -22,6 +22,10 @@ public class PricingCampaignDiscount {
     @JoinColumn(name = "campaign_id", nullable = false)
     private PricingCampaign campaign;
 
+    /** NULL = applies to all packages. */
+    @Column(name = "package_id")
+    private Long packageId;
+
     @Column(name = "months", nullable = false)
     private Integer months;
 

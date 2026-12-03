@@ -100,7 +100,7 @@ public class PricingCampaignLandingService {
     /** Discount tiers as "3, 6, 12" for copy templates; built from the campaign, never hardcoded. */
     static String monthsList(PricingCampaign c) {
         return c.getDiscounts().stream().map(PricingCampaignDiscount::getMonths).filter(m -> m != null && m > 1)
-                .sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
+                .distinct().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
     }
 
     /** Generic defaults (name and tiers come from the campaign) when the i18n table has no row (seed skipped / Hibernate-only schema). */
@@ -154,19 +154,24 @@ public class PricingCampaignLandingService {
     private List<Option> buildOptions(PricingCampaign c, String labelTemplate, Map<String, String> vars,
                                       String locale) {
         List<SubscriptionPackage> packages = packageRepository.findByIsActiveTrueOrdered();
-        return c.getDiscounts().stream()
+        Map<Integer, java.math.BigDecimal> maxPercentByMonth = c.getDiscounts().stream()
                 .filter(d -> d.getMonths() != null && d.getMonths() > 0
                         && d.getPercent() != null && d.getPercent().signum() > 0)
-                .sorted(Comparator.comparing(PricingCampaignDiscount::getMonths))
-                .map(d -> toOption(d, c, packages, labelTemplate, vars, locale))
+                .collect(java.util.stream.Collectors.toMap(
+                        PricingCampaignDiscount::getMonths,
+                        PricingCampaignDiscount::getPercent,
+                        (a, b) -> a.compareTo(b) >= 0 ? a : b));
+        return maxPercentByMonth.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(e -> toOption(e.getKey(), e.getValue(), c, packages, labelTemplate, vars, locale))
                 // A tier nobody sells (no active package has that month option) would be a dead row in the UI.
                 .filter(o -> !o.packages().isEmpty())
                 .toList();
     }
 
-    private Option toOption(PricingCampaignDiscount d, PricingCampaign c, List<SubscriptionPackage> packages,
-                            String labelTemplate, Map<String, String> vars, String locale) {
-        int months = d.getMonths();
+    private Option toOption(int months, java.math.BigDecimal displayPercent, PricingCampaign c,
+                            List<SubscriptionPackage> packages, String labelTemplate,
+                            Map<String, String> vars, String locale) {
         List<PackagePrice> prices = packages.stream()
                 .flatMap(p -> p.getOptions().stream()
                         .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && o.getPriceStandard() != null
@@ -174,7 +179,7 @@ public class PricingCampaignLandingService {
                         .sorted(Comparator.comparing(PackageOption::getId))
                         .map(o -> toPackagePrice(p, o, c, months, locale)))
                 .toList();
-        String percent = plain(d.getPercent());
+        String percent = plain(displayPercent);
         String label = labelTemplate == null ? null : render(labelTemplate, merge(vars,
                 Map.of("months", String.valueOf(months), "percent", percent)));
         // new BigDecimal(plain) avoids Jackson emitting "2E+1" for a stripped 20.00.
@@ -185,7 +190,7 @@ public class PricingCampaignLandingService {
                                         String locale) {
         // Priced against the campaign itself (not "applicable for user"): the landing advertises the BF price;
         // eligible/usedByUser tell mobile whether it is payable, and checkout preview stays authoritative.
-        PricingDto pricing = campaignService.computePricing(o.getPriceStandard(), months, c);
+        PricingDto pricing = campaignService.computePricing(o.getPriceStandard(), months, c, p.getId());
         return new PackagePrice(p.getId(), o.getId(), localizedName(p, locale), pricing.listPrice(),
                 pricing.finalPrice(), pricing.savedAmount(), p.getCurrency() != null ? p.getCurrency() : "AZN",
                 pricing.discountPercent(), pricing.campaignApplied());

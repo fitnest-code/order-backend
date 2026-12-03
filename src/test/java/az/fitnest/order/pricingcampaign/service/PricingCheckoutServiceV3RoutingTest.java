@@ -66,7 +66,7 @@ class PricingCheckoutServiceV3RoutingTest {
         lenient().when(campaignService.applicableCampaign(anyLong())).thenReturn(Optional.empty());
         // No active subscription by default → guard passes through for all existing routing tests.
         lenient().when(subscriptionRepository.existsByUserIdAndStatusIn(anyLong(), any())).thenReturn(false);
-        lenient().when(campaignService.computePricing(any(), anyInt(), nullable(PricingCampaign.class))).thenReturn(new PricingDto(
+        lenient().when(campaignService.computePricing(any(), anyInt(), nullable(PricingCampaign.class), nullable(Long.class))).thenReturn(new PricingDto(
                 new BigDecimal("2700.00"), BF_TOTAL, new BigDecimal("810.00"), new BigDecimal("30"),
                 new BigDecimal("157.50"), new BigDecimal("225.00"), true, UUID.randomUUID()));
         lenient().when(paymentGrpcClient.initiatePayment(any())).thenReturn(
