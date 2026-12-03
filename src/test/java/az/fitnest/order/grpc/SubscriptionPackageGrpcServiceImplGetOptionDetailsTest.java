@@ -47,7 +47,7 @@ class SubscriptionPackageGrpcServiceImplGetOptionDetailsTest {
     void campaignAppliedIgnoresStalePriceDiscounted() {
         PackageOption option = option(9L, 12, "480.00", "336.00"); // stale ~30% sale
         stubPackage(1L, option);
-        when(pricingCampaignService.computePricing(eq(new BigDecimal("480.00")), eq(12), eq(42L)))
+        when(pricingCampaignService.computePricing(eq(new BigDecimal("480.00")), eq(12), eq(42L), eq(1L)))
                 .thenReturn(pricing("480.00", "240.00", "50", true));
 
         service.getOptionDetails(request(1L, 9L, 42L), responseObserver);
@@ -62,7 +62,7 @@ class SubscriptionPackageGrpcServiceImplGetOptionDetailsTest {
     void noCampaignFallsBackToLegacyPriceDiscounted() {
         PackageOption option = option(9L, 12, "480.00", "336.00");
         stubPackage(1L, option);
-        when(pricingCampaignService.computePricing(eq(new BigDecimal("480.00")), eq(12), eq(7L)))
+        when(pricingCampaignService.computePricing(eq(new BigDecimal("480.00")), eq(12), eq(7L), eq(1L)))
                 .thenReturn(pricing("480.00", "480.00", "0", false));
 
         service.getOptionDetails(request(1L, 9L, 7L), responseObserver);
@@ -74,13 +74,13 @@ class SubscriptionPackageGrpcServiceImplGetOptionDetailsTest {
     void noCampaignAndNoDiscountedUsesStandard() {
         PackageOption option = option(1L, 1, "45.00", null);
         stubPackage(1L, option);
-        when(pricingCampaignService.computePricing(eq(new BigDecimal("45.00")), eq(1), isNull(Long.class)))
+        when(pricingCampaignService.computePricing(eq(new BigDecimal("45.00")), eq(1), isNull(Long.class), eq(1L)))
                 .thenReturn(pricing("45.00", "45.00", "0", false));
 
         service.getOptionDetails(request(1L, 1L, 0L), responseObserver);
 
         assertEquals(45.0, captureResponse().getAmount(), 0.001);
-        verify(pricingCampaignService).computePricing(eq(new BigDecimal("45.00")), eq(1), isNull(Long.class));
+        verify(pricingCampaignService).computePricing(eq(new BigDecimal("45.00")), eq(1), isNull(Long.class), eq(1L));
     }
 
     private GetOptionDetailsResponse captureResponse() {
