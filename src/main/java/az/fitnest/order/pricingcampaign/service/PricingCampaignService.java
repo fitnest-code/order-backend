@@ -133,7 +133,8 @@ public class PricingCampaignService {
         NextPurchaseOfferDto offer = new NextPurchaseOfferDto(
                 PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used), c.getId(), tiers);
         return new ActivePricingCampaignDto(c.getId(), c.getCode(), c.getType(), c.getStartsAt(), c.getEndsAt(),
-                c.getMaxPercent(), tiers, eligible, used, PricingMath.showCountdown(true, hasActiveOrFrozenSub), offer,
+                c.getMaxPercent(), tiers, eligible, used,
+                PricingMath.showCountdown(true, hasActiveOrFrozenSub, java.time.OffsetDateTime.now(), c.getEndsAt()), offer,
                 pickLocalized(language, c.getNameAz(), c.getNameRu(), c.getNameEn()),
                 pickLocalized(language, c.getBannerTitleAz(), c.getBannerTitleRu(), c.getBannerTitleEn()),
                 firstNonBlank(pickLocalized(language, c.getBannerImageUrlAz(), c.getBannerImageUrlRu(), c.getBannerImageUrlEn()), c.getBannerImageUrl()),

@@ -79,9 +79,15 @@ public final class PricingMath {
         return !hasBakcell20Grant;
     }
 
-    /** Countdown is an acquisition hook: hidden for anyone already subscribed (active or frozen). */
-    public static boolean showCountdown(boolean campaignActive, boolean hasActiveOrFrozenSub) {
-        return campaignActive && !hasActiveOrFrozenSub;
+    /**
+     * Countdown is an acquisition hook: hidden for anyone already subscribed (active or frozen),
+     * and shown only during the last 7 days of the campaign.
+     */
+    public static boolean showCountdown(boolean campaignActive, boolean hasActiveOrFrozenSub,
+                                        OffsetDateTime now, OffsetDateTime endsAt) {
+        if (!campaignActive || hasActiveOrFrozenSub || now == null || endsAt == null) return false;
+        OffsetDateTime showFrom = endsAt.minusDays(7);
+        return !now.isBefore(showFrom) && !now.isAfter(endsAt);
     }
 
     public static boolean nextPurchaseAvailable(boolean campaignActive, boolean hasActiveSub,

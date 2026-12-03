@@ -91,9 +91,13 @@ class PricingMathTest {
         assertFalse(PricingMath.isEligible(true));
         assertTrue(PricingMath.isEligible(false));
 
-        assertTrue(PricingMath.showCountdown(true, false));
-        assertFalse(PricingMath.showCountdown(true, true));
-        assertFalse(PricingMath.showCountdown(false, false));
+        OffsetDateTime endsAt = OffsetDateTime.parse("2026-12-31T19:59:59Z");
+        assertFalse(PricingMath.showCountdown(true, false, endsAt.minusDays(8), endsAt));   // more than 7 days left
+        assertTrue(PricingMath.showCountdown(true, false, endsAt.minusDays(7), endsAt));    // exactly 7 days left
+        assertTrue(PricingMath.showCountdown(true, false, endsAt.minusHours(1), endsAt));   // inside last 7 days
+        assertFalse(PricingMath.showCountdown(true, false, endsAt.plusSeconds(1), endsAt)); // after campaign
+        assertFalse(PricingMath.showCountdown(true, true, endsAt.minusDays(1), endsAt));    // subscribed user
+        assertFalse(PricingMath.showCountdown(false, false, endsAt.minusDays(1), endsAt));  // inactive campaign
 
         assertTrue(PricingMath.nextPurchaseAvailable(true, true, false, false));
         assertFalse(PricingMath.nextPurchaseAvailable(false, true, false, false));
