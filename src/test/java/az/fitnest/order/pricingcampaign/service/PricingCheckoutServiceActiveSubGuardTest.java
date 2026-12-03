@@ -69,7 +69,7 @@ class PricingCheckoutServiceActiveSubGuardTest {
         pkg.setOptions(Set.of(option));
 
         lenient().when(packageRepository.findById(PKG_ID)).thenReturn(Optional.of(pkg));
-        lenient().when(campaignService.computePricing(any(), anyInt(), nullable(PricingCampaign.class)))
+        lenient().when(campaignService.computePricing(any(), anyInt(), nullable(PricingCampaign.class), nullable(Long.class)))
                 .thenReturn(new PricingDto(
                         new BigDecimal("2700.00"), PRICE, new BigDecimal("810.00"),
                         new BigDecimal("30"), new BigDecimal("157.50"), new BigDecimal("225.00"),
