@@ -34,6 +34,9 @@ import java.util.Collections;
 @Slf4j
 public class UserSubscriptionService {
 
+    private static final java.util.Set<String> ADMIN_PAYMENT_METHODS = java.util.Set.of(
+            "BIRBANK_BOL_ODE", "ABB_BNPL", "DEBIT_CARD", "INSTALLMENT_CARD");
+
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionPackageRepository packageRepository;
     private final az.fitnest.order.repository.GymVisitRepository gymVisitRepository;
@@ -322,6 +325,8 @@ public class UserSubscriptionService {
                     .nextPaymentDueAt(nextPaymentDueAt)
                     .serviceEndAt(serviceEndAt)
                     .campaignConfirmationBanner(confirmationBanner)
+                    .paymentMethod(subscription.getPaymentMethod())
+                    .paymentProvider(subscription.getPurchasePaymentProvider())
                     .build();
             log.info("Returning latest subscription details for userId={}, subscriptionId={}", userId,
                     subscription.getSubscriptionId());
@@ -835,6 +840,7 @@ public class UserSubscriptionService {
         if (request.purchaseBnplTerm() != null && request.purchaseBnplTerm() > 0) {
             subscription.setPurchaseBnplTerm(request.purchaseBnplTerm());
         }
+        subscription.setPaymentMethod(normalizeAdminPaymentMethod(request.paymentMethod()));
 
         Subscription saved = subscriptionRepository.save(subscription);
 
@@ -1168,7 +1174,53 @@ public class UserSubscriptionService {
                 .reservedFreezeDays(reservedFreezeDays)
                 .availableFreezeDays(availableFreezeDays)
                 .canFreeze(canFreeze)
+                .paymentMethod(resolveDisplayPaymentMethod(sub))
                 .build();
+    }
+
+    /**
+     * Admin-facing payment method. A manual assign-time value wins; otherwise the purchase
+     * rail is mapped, and card/bank purchases fall back to the latest SUCCESS payment.
+     */
+    private String resolveDisplayPaymentMethod(Subscription subscription) {
+        if (subscription == null) {
+            return null;
+        }
+        String manual = normalizeExistingPaymentMethod(subscription.getPaymentMethod());
+        if (manual != null) {
+            return manual;
+        }
+        String provider = normalizeExistingPaymentMethod(subscription.getPurchasePaymentProvider());
+        if ("ABB_BNPL".equals(provider)) {
+            return "ABB_BNPL";
+        }
+        if ("KAPITAL_BOL_ODE".equals(provider) || "BIRBANK_BOL_ODE".equals(provider)) {
+            return "BIRBANK_BOL_ODE";
+        }
+        if ("DEBIT_CARD".equals(provider) || "INSTALLMENT_CARD".equals(provider)) {
+            return provider;
+        }
+        String detected = paymentGrpcClient.getLatestPaymentMethod(subscription.getUserId());
+        return (detected == null || detected.isBlank()) ? null : detected;
+    }
+
+    /** Validates the optional admin-selected payment method; blank maps to null. */
+    private String normalizeAdminPaymentMethod(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String normalized = value.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!ADMIN_PAYMENT_METHODS.contains(normalized)) {
+            throw new az.fitnest.order.exception.BadRequestException("error.invalid_payment_method");
+        }
+        return normalized;
+    }
+
+    private String normalizeExistingPaymentMethod(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim().toUpperCase(java.util.Locale.ROOT);
     }
 
     /**

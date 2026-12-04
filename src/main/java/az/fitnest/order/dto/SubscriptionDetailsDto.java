@@ -116,4 +116,10 @@ public class SubscriptionDetailsDto {
 
     @JsonProperty("campaign_confirmation_banner")
     private CampaignConfirmationBannerDto campaignConfirmationBanner;
+
+    @JsonProperty("payment_method")
+    private String paymentMethod;
+
+    @JsonProperty("payment_provider")
+    private String paymentProvider;
 }

@@ -78,6 +78,8 @@ public class UserSubscriptionGrpcServiceImpl extends az.fitnest.order.grpc.UserS
             if (sub.getTotalLimit() != null) grpcResponse.setTotalLimit(sub.getTotalLimit());
             if (sub.getRemainingLimit() != null) grpcResponse.setRemainingLimit(sub.getRemainingLimit());
             if (sub.getEndAt() != null) grpcResponse.setExpiresAt(sub.getEndAt().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+            if (sub.getPaymentMethod() != null) grpcResponse.setPaymentMethod(sub.getPaymentMethod());
+            if (sub.getPaymentProvider() != null) grpcResponse.setPaymentProvider(sub.getPaymentProvider());
         }
         return grpcResponse.build();
     }
@@ -154,6 +156,9 @@ public class UserSubscriptionGrpcServiceImpl extends az.fitnest.order.grpc.UserS
             }
             if (request.getPurchaseBnplTerm() > 0) {
                 assignRequestBuilder.purchaseBnplTerm(request.getPurchaseBnplTerm());
+            }
+            if (!request.getPaymentMethod().isBlank()) {
+                assignRequestBuilder.paymentMethod(request.getPaymentMethod());
             }
             var assignRequest = assignRequestBuilder.build();
             var result = subscriptionService.assignSubscriptionToUser(assignRequest);

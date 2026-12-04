@@ -31,5 +31,8 @@ public record AdminAssignSubscriptionRequest(
     String purchasePaymentOrderId,
 
     @JsonProperty("purchase_bnpl_term")
-    Integer purchaseBnplTerm
+    Integer purchaseBnplTerm,
+
+    @JsonProperty("payment_method")
+    String paymentMethod
 ) {}
