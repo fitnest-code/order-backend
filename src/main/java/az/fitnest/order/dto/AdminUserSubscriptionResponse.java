@@ -69,5 +69,8 @@ public record AdminUserSubscriptionResponse(
     Integer availableFreezeDays,
 
     @Schema(description = "Yeni freeze başlatmaq olar mı")
-    Boolean canFreeze
+    Boolean canFreeze,
+
+    @Schema(description = "Ödəniş üsulu (BIRBANK_BOL_ODE, ABB_BNPL, DEBIT_CARD, INSTALLMENT_CARD)", example = "DEBIT_CARD")
+    String paymentMethod
 ) {}

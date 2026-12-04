@@ -134,6 +134,10 @@ public class Subscription {
     @Column(name = "purchase_bnpl_term")
     private Integer purchaseBnplTerm;
 
+    /** Admin-selected display rail: BIRBANK_BOL_ODE, ABB_BNPL, DEBIT_CARD or INSTALLMENT_CARD. */
+    @Column(name = "payment_method", length = 32)
+    private String paymentMethod;
+
     // Field access: Hibernate increments this directly — never mask null in a getter.
     @Version
     @Column(name = "version", nullable = false)

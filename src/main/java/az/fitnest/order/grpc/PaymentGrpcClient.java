@@ -4,6 +4,8 @@ import az.fitnest.payment.grpc.CreatePaymentRequest;
 import az.fitnest.payment.grpc.CreatePaymentResponse;
 import az.fitnest.payment.grpc.GetCoinWalletRequest;
 import az.fitnest.payment.grpc.GetCoinWalletResponse;
+import az.fitnest.payment.grpc.GetLatestSuccessfulPaymentsRequest;
+import az.fitnest.payment.grpc.GetLatestSuccessfulPaymentsResponse;
 import az.fitnest.payment.grpc.PaymentServiceGrpc;
 import az.fitnest.order.dto.epoint.EpointPaymentRequest;
 import az.fitnest.order.dto.epoint.EpointResponse;
@@ -104,6 +106,28 @@ public class PaymentGrpcClient {
         } catch (Exception e) {
             log.warn("Failed to fetch coin wallet for userId={}: {}", userId, e.getMessage());
             return CoinWalletSnapshot.empty();
+        }
+    }
+
+    /** Latest SUCCESS payment mapped to the admin payment-method enum; null on failure/no data. */
+    public String getLatestPaymentMethod(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        try {
+            GetLatestSuccessfulPaymentsResponse response = paymentServiceStub
+                    .withDeadlineAfter(5, TimeUnit.SECONDS)
+                    .getLatestSuccessfulPayments(GetLatestSuccessfulPaymentsRequest.newBuilder()
+                            .addUserIds(userId)
+                            .build());
+            if (response.getPaymentsCount() == 0) {
+                return null;
+            }
+            String method = response.getPayments(0).getPaymentMethod();
+            return method == null || method.isBlank() ? null : method;
+        } catch (Exception e) {
+            log.warn("Failed to fetch latest payment method for userId={}: {}", userId, e.getMessage());
+            return null;
         }
     }
 

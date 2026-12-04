@@ -95,6 +95,7 @@ message AssignSubscriptionToUserRequest {
   string purchase_payment_provider = 5;
   string purchase_payment_order_id = 6;
   int32 purchase_bnpl_term = 7; // 0 = unset
+  string payment_method = 8; // manual admin selection: BIRBANK_BOL_ODE | ABB_BNPL | DEBIT_CARD | INSTALLMENT_CARD
 }
 
 message AssignSubscriptionToUserResponse {
@@ -116,6 +117,8 @@ message ActiveSubscriptionResponse {
   int32 total_limit = 4;
   int32 remaining_limit = 5;
   string expires_at = 6;
+  string payment_method = 7;       // manual admin selection, empty when unset
+  string payment_provider = 8;     // purchase rail (ABB_BNPL, KAPITAL_BOL_ODE, ...)
 }
 
 message GetUserIdsByPackageIdRequest {
