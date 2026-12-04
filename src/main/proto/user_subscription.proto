@@ -95,7 +95,7 @@ message AssignSubscriptionToUserRequest {
   string purchase_payment_provider = 5;
   string purchase_payment_order_id = 6;
   int32 purchase_bnpl_term = 7; // 0 = unset
-  string payment_method = 8; // manual admin selection: BIRBANK_BOL_ODE | ABB_BNPL | DEBIT_CARD | INSTALLMENT_CARD
+  string payment_method = 8; // manual admin selection: BIRBANK_BOL_ODE | ABB_BNPL
 }
 
 message AssignSubscriptionToUserResponse {

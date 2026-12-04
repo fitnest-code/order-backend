@@ -134,7 +134,7 @@ public class Subscription {
     @Column(name = "purchase_bnpl_term")
     private Integer purchaseBnplTerm;
 
-    /** Admin-selected display rail: BIRBANK_BOL_ODE, ABB_BNPL, DEBIT_CARD or INSTALLMENT_CARD. */
+    /** Admin-selected display rail: BIRBANK_BOL_ODE or ABB_BNPL. */
     @Column(name = "payment_method", length = 32)
     private String paymentMethod;
 
