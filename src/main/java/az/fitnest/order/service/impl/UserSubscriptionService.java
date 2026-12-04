@@ -35,7 +35,7 @@ import java.util.Collections;
 public class UserSubscriptionService {
 
     private static final java.util.Set<String> ADMIN_PAYMENT_METHODS = java.util.Set.of(
-            "BIRBANK_BOL_ODE", "ABB_BNPL", "DEBIT_CARD", "INSTALLMENT_CARD");
+            "BIRBANK_BOL_ODE", "ABB_BNPL");
 
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionPackageRepository packageRepository;
@@ -1179,15 +1179,16 @@ public class UserSubscriptionService {
     }
 
     /**
-     * Admin-facing payment method. A manual assign-time value wins; otherwise the purchase
-     * rail is mapped, and card/bank purchases fall back to the latest SUCCESS payment.
+     * Admin-facing payment method. Only ABB BNPL and Birbank - Böl ödə are tracked.
+     * A manual assign-time value wins; otherwise the purchase rail is mapped, and the
+     * latest SUCCESS payment is used as a last resort.
      */
     private String resolveDisplayPaymentMethod(Subscription subscription) {
         if (subscription == null) {
             return null;
         }
         String manual = normalizeExistingPaymentMethod(subscription.getPaymentMethod());
-        if (manual != null) {
+        if (manual != null && ADMIN_PAYMENT_METHODS.contains(manual)) {
             return manual;
         }
         String provider = normalizeExistingPaymentMethod(subscription.getPurchasePaymentProvider());
@@ -1197,11 +1198,9 @@ public class UserSubscriptionService {
         if ("KAPITAL_BOL_ODE".equals(provider) || "BIRBANK_BOL_ODE".equals(provider)) {
             return "BIRBANK_BOL_ODE";
         }
-        if ("DEBIT_CARD".equals(provider) || "INSTALLMENT_CARD".equals(provider)) {
-            return provider;
-        }
-        String detected = paymentGrpcClient.getLatestPaymentMethod(subscription.getUserId());
-        return (detected == null || detected.isBlank()) ? null : detected;
+        String detected = normalizeExistingPaymentMethod(
+                paymentGrpcClient.getLatestPaymentMethod(subscription.getUserId()));
+        return (detected != null && ADMIN_PAYMENT_METHODS.contains(detected)) ? detected : null;
     }
 
     /** Validates the optional admin-selected payment method; blank maps to null. */
