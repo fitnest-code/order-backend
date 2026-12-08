@@ -68,6 +68,9 @@ class UserSubscriptionServiceCampaignTest {
     @Mock private CampaignTermRepository campaignTermRepository;
     @Mock private CampaignImpressionRepository campaignImpressionRepository;
 
+    @Mock
+    private az.fitnest.order.config.HomeGymLimits homeGymLimits;
+
     @InjectMocks
     private UserSubscriptionService service;
 
@@ -138,7 +141,8 @@ class UserSubscriptionServiceCampaignTest {
                 userCampaignRedemptionRepository, campaignImpressionRepository,
                 subscriptionRepository, translationService);
         return new UserSubscriptionService(
-                subscriptionRepository, packageRepository, gymVisitRepository, orderRepository,
+                subscriptionRepository, org.mockito.Mockito.mock(az.fitnest.order.config.HomeGymLimits.class),
+                packageRepository, gymVisitRepository, orderRepository,
                 subscriptionEventPublisher, translationService, paymentGrpcClient, notificationGrpcClient,
                 entityManager, freezeEntitlementService, freezeTierPolicyProvider, subscriptionFreezeService,
                 subscriptionFreezeRepository, freezeFinalizeService,

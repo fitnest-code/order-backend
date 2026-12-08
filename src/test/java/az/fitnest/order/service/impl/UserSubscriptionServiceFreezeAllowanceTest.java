@@ -79,6 +79,9 @@ class UserSubscriptionServiceFreezeAllowanceTest {
     @Mock private CampaignOfferRepository campaignOfferRepository;
     @Mock private CampaignRepository campaignRepository;
 
+    @Mock
+    private az.fitnest.order.config.HomeGymLimits homeGymLimits;
+
     @InjectMocks private UserSubscriptionService service;
 
     @Test

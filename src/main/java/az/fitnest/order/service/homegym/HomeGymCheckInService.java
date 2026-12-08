@@ -97,8 +97,13 @@ public class HomeGymCheckInService {
         // in HOME_GYM mode so home visits made before an R13/R11 home-gym change are not lost.
         long allHomeVisits = gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
                 subscription.getSubscriptionId(), periodStart, VisitEntryType.HOME_UNLIMITED);
-        long standardVisitsUsed = standardVisits + (mode == EntryMode.STANDARD ? allHomeVisits : 0);
         long totalVisits = standardVisits + allHomeVisits;
+        boolean generalFirst = homeGymLimits.generalLimitFirst();
+        // With a home gym the general allowance is monthly (12), even if the plan holds more.
+        int generalLimit = Math.min(limit, config.standardMonthlyLimit());
+        long standardVisitsUsed = generalFirst
+                ? Math.min(totalVisits, active != null ? generalLimit : limit)
+                : standardVisits + (mode == EntryMode.STANDARD ? allHomeVisits : 0);
 
         // T-16: a retried QR scan with the same client-generated id must not write a second
         // visit. The subscription row is already locked, so the check is race-free.
@@ -170,9 +175,15 @@ public class HomeGymCheckInService {
             }
             GymVisit visit = recordVisit(subscription, gymId, active.getGymId(), periodStart, now,
                     VisitEntryType.HOME_UNLIMITED, context, true);
+            // The first visits of the month use up the general allowance; later home visits are free.
+            if (generalFirst && totalVisits < generalLimit) {
+                decrementRemainingLimit(subscription, false);
+                subscriptionRepository.save(subscription);
+            }
             publishCheckIn(subscription, false);
             return entered(CheckInDecision.ENTERED_HOME_UNLIMITED, VisitEntryType.HOME_UNLIMITED, visit,
-                    active.getGymId(), standardVisitsUsed, limit, homeVisits + 1, mode);
+                    active.getGymId(), generalFirst ? Math.min(totalVisits + 1, generalLimit) : standardVisitsUsed,
+                    generalFirst ? generalLimit : limit, homeVisits + 1, mode);
         }
 
         // 2. Another gym with an active home gym: R5/R6.
@@ -184,7 +195,6 @@ public class HomeGymCheckInService {
                 recordReject(subscription, gymId, context, VisitRejectCode.OTHER_GYMS_LOCKED, now);
                 return otherGymsLocked(subscription, gymId, active, homeVisits, standardVisitsUsed, limit, periodStart);
             }
-            int generalLimit = Math.min(limit, config.standardMonthlyLimit());
             if (totalVisits >= generalLimit) {
                 recordReject(subscription, gymId, context, VisitRejectCode.STANDARD_LIMIT_REACHED, now);
                 return limitExceeded(subscription, gymId, active, generalLimit, standardVisitsUsed, homeVisits,

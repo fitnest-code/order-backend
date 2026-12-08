@@ -41,7 +41,14 @@ public class HomeGymLimits {
     public static final int DEFAULT_STANDARD_MONTHLY_LIMIT = 12;
     public static final int DEFAULT_OTHER_GYMS_LOCK_THRESHOLD = 12;
 
+    /** "12 first" rule: home-gym visits use the general monthly limit. Off until the mobile apps ship it. */
+    public static final String GENERAL_LIMIT_FIRST_PROPERTY = "home_gym.general_limit_first";
+
     private final Environment environment;
+
+    public boolean generalLimitFirst() {
+        return Boolean.parseBoolean(environment.getProperty(GENERAL_LIMIT_FIRST_PROPERTY));
+    }
 
     /** Consistent view of all four limits, so one request never mixes two configurations. */
     public Snapshot snapshot() {

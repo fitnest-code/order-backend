@@ -333,7 +333,8 @@ public class HomeGymService {
     }
 
     private void restoreLimitUnits(Subscription subscription, int units) {
-        if (units <= 0 || subscription.getRemainingLimit() == null) {
+        // "12 first": converted visits keep counting, so nothing is given back.
+        if (homeGymLimits.generalLimitFirst() || units <= 0 || subscription.getRemainingLimit() == null) {
             return;
         }
         int restored = subscription.getRemainingLimit() + units;
@@ -720,7 +721,11 @@ public class HomeGymService {
                 : countVisitsAtGym(subscription.getSubscriptionId(), periodStart, active.getGymId(), homeVisits);
         boolean canChange = active != null && visitsToCurrent == 0;
         String blockedReason = active != null && visitsToCurrent > 0 ? "HOME_GYM_HAS_VISITS" : null;
-        int used = (int) standardVisits;
+        boolean generalFirst = homeGymLimits.generalLimitFirst();
+        if (generalFirst && active != null) {
+            limit = Math.min(limit, config.standardMonthlyLimit());
+        }
+        int used = (int) (generalFirst ? Math.min(standardVisits, limit) : standardVisits);
         int remaining = Math.max(0, limit - used);
 
         boolean canSelect;
@@ -808,7 +813,7 @@ public class HomeGymService {
                         subscriptionId, periodStart, VisitEntryType.HOME_UNLIMITED, active.getGymId());
         long standardVisits = gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
                 subscriptionId, periodStart, VisitEntryType.STANDARD);
-        if (mode == EntryMode.STANDARD) {
+        if (mode == EntryMode.STANDARD || homeGymLimits.generalLimitFirst()) {
             standardVisits += gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
                     subscriptionId, periodStart, VisitEntryType.HOME_UNLIMITED);
         }
