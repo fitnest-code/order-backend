@@ -122,4 +122,8 @@ public class SubscriptionDetailsDto {
 
     @JsonProperty("payment_provider")
     private String paymentProvider;
+
+    /** True while a home gym is active: it stays open even when remaining_limit is 0. */
+    @JsonProperty("home_gym_mode")
+    private boolean homeGymMode;
 }

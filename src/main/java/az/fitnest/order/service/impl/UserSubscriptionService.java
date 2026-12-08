@@ -38,6 +38,7 @@ public class UserSubscriptionService {
             "BIRBANK_BOL_ODE", "ABB_BNPL");
 
     private final SubscriptionRepository subscriptionRepository;
+    private final az.fitnest.order.config.HomeGymLimits homeGymLimits;
     private final SubscriptionPackageRepository packageRepository;
     private final az.fitnest.order.repository.GymVisitRepository gymVisitRepository;
     private final az.fitnest.order.repository.OrderRepository orderRepository;
@@ -327,6 +328,8 @@ public class UserSubscriptionService {
                     .campaignConfirmationBanner(confirmationBanner)
                     .paymentMethod(subscription.getPaymentMethod())
                     .paymentProvider(subscription.getPurchasePaymentProvider())
+                    .homeGymMode(homeGymLimits.generalLimitFirst()
+                            && subscription.getEntryMode() == az.fitnest.order.model.enums.EntryMode.HOME_GYM)
                     .build();
             log.info("Returning latest subscription details for userId={}, subscriptionId={}", userId,
                     subscription.getSubscriptionId());

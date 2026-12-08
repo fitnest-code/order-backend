@@ -121,6 +121,61 @@ class HomeGymReadModelTest {
     }
 
     @Test
+    void activeHomeGymExposesCountersDailyGateAndOtherGymLockWithGeneralLimitFirst() {
+        when(homeGymLimits.generalLimitFirst()).thenReturn(true);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(13L);
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setTotalLimit(20);
+        SubscriptionHomeGym active = activeHomeGym();
+
+        stubPeriod();
+        when(homeGymLimits.snapshot()).thenReturn(LIMITS);
+        when(subscriptionRepository.findById(5L)).thenReturn(Optional.of(subscription));
+        when(homeGymRepository.findDistinctStatusesBySubscriptionId(5L))
+                .thenReturn(List.of(HomeGymStatus.ACTIVE));
+        when(homeGymRepository.findFirstBySubscriptionIdAndStatusOrderBySelectedAtDesc(
+                5L, HomeGymStatus.ACTIVE)).thenReturn(Optional.of(active));
+        when(catalogClient.getHomeGymInfo(100L, 3L))
+                .thenReturn(new CatalogServiceGrpcClient.HomeGymInfo(true, "FitZone", true, true, "06:00-23:00"));
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndTypeAndGym(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED, 100L)).thenReturn(13L);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.STANDARD)).thenReturn(2L);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndTypeAndGym(
+                5L, PERIOD_START, VisitEntryType.STANDARD, 100L)).thenReturn(0L);
+        when(gymVisitRepository.countCountableBySubscriptionAndGymAndTypeBetween(
+                5L, 100L, VisitEntryType.HOME_UNLIMITED, DAY_START, NEXT_DAY_START)).thenReturn(1L);
+        when(periodCalculator.dayStart(NOW)).thenReturn(DAY_START);
+        when(periodCalculator.nextDayStart(NOW)).thenReturn(NEXT_DAY_START);
+
+        var response = service.getHomeGym(9L, 5L);
+
+        assertEquals("HOME_GYM", response.entryMode());
+        assertEquals(100L, response.homeGym().gymId());
+        assertEquals("FitZone", response.homeGym().name());
+        assertEquals("06:00-23:00", response.homeGym().availableHours());
+        assertEquals(offset(LocalDateTime.of(2026, 10, 6, 10, 0)), response.homeGym().selectedAt());
+        assertEquals(13, response.homeVisitsThisPeriod());
+        assertEquals(30, response.homeMonthlyLimit());
+        assertEquals(17, response.homeVisitsRemaining());
+        assertTrue(response.homeVisitedToday());
+        assertEquals(offset(NEXT_DAY_START), response.nextHomeEntryAt());
+        assertTrue(response.otherGymsLocked());
+        // R4: a visit in the current month blocks changing the home gym.
+        assertFalse(response.canChange());
+        assertEquals("HOME_GYM_HAS_VISITS", response.changeBlockedReason());
+        // Subscription snapshot wins over the configured STANDARD limit.
+        assertEquals(new HomeGymResponse.StandardVisits(12, 12, 0),
+                response.standardVisits());
+        assertEquals(offset(PERIOD_ENDS), response.periodEndsAt());
+        assertEquals(offset(LocalDateTime.of(2026, 12, 5, 9, 0)), response.validUntil());
+        assertFalse(response.showHomeGymBanner());
+        assertFalse(response.canSelect());
+        assertNull(response.suggestedHomeGym());
+    }
+
+    @Test
     void staleHomeModeWithoutHistoryResetsToPendingAndOffersSelection() {
         Subscription subscription = subscription(EntryMode.HOME_GYM);
 

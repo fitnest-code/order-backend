@@ -489,6 +489,30 @@ class HomeGymSelectionFlowTest {
                 any(SubscriptionEvent.class));
     }
 
+    @Test
+    void r19SelectionConvertsTheMonthsVisitsAtTheSoleGymWithGeneralLimitFirst() {
+        when(homeGymLimits.generalLimitFirst()).thenReturn(true);
+        givenSelectionState(100L, 2L);
+        givenGym(true, true, true);
+        GymVisit first = visit(31L, VisitEntryType.STANDARD, NOW.minusDays(5));
+        GymVisit second = visit(32L, VisitEntryType.STANDARD, NOW.minusDays(3));
+        GymVisit alreadyFree = visit(33L, VisitEntryType.STANDARD, NOW.minusDays(2));
+        alreadyFree.setCountsTowardsLimit(false);
+        when(gymVisitRepository.findBySubscriptionIdAndGymIdAndPeriodStartOrderByCheckedInAtAsc(
+                5L, 100L, PERIOD_START)).thenReturn(List.of(first, second, alreadyFree));
+
+        service.selectHomeGym(9L, 5L, new HomeGymSelectRequest(100L, HomeGymSource.SUGGESTED), "key-1", false);
+
+        assertEquals(VisitEntryType.HOME_UNLIMITED, first.getEntryType());
+        assertEquals(VisitEntryType.HOME_UNLIMITED, second.getEntryType());
+        assertEquals(VisitEntryType.STANDARD, alreadyFree.getEntryType());
+        assertEquals(100L, first.getHomeGymId());
+        // Two units are given back and capped by the subscription total limit (12).
+        assertEquals(10, subscriptionRepository.findByIdForUpdate(5L).orElseThrow().getRemainingLimit());
+        verify(eventPublisher).publishSubscriptionEvent(eq(9L), eq("HOME_GYM_SELECTED"), eq(5L),
+                any(SubscriptionEvent.class));
+    }
+
     // ------------------------------------------------------------------
     // R13 upgrade hook
     // ------------------------------------------------------------------

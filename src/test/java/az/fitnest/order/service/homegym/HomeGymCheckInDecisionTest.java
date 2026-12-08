@@ -137,6 +137,35 @@ class HomeGymCheckInDecisionTest {
     }
 
     @Test
+    void homeGymEntryWithinTheFirstTwelveCountsAgainstTheGeneralLimit() {
+        assertHomeEntry(3L, 4, 9);
+    }
+
+    @Test
+    void homeGymEntryAfterTheTwelfthDoesNotConsumeTheLimit() {
+        assertHomeEntry(12L, 12, 10);
+    }
+
+    private void assertHomeEntry(long previousHomeVisits, int expectedUsed, int expectedRemaining) {
+        when(homeGymLimits.generalLimitFirst()).thenReturn(true);
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setRemainingLimit(10);
+        givenLockedSubscription(subscription);
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(activeHomeGym()));
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndTypeAndGym(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED, 100L)).thenReturn(previousHomeVisits);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(previousHomeVisits);
+
+        HomeGymCheckInResult result = service.checkIn(context(100L, null, null));
+
+        assertEquals(CheckInDecision.ENTERED_HOME_UNLIMITED, result.decision());
+        assertEquals(expectedUsed, result.standardVisitsUsed());
+        assertEquals(expectedRemaining, subscription.getRemainingLimit());
+        assertEquals("ACTIVE", subscription.getStatus());
+    }
+
+    @Test
     void anotherGymIsAllowedUntilTheTwelfthVisitOfThePeriod() {
         Subscription subscription = subscription(EntryMode.HOME_GYM);
         givenLockedSubscription(subscription);

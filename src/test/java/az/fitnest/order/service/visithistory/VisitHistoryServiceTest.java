@@ -369,6 +369,41 @@ class VisitHistoryServiceTest {
         assertThat(response.subscriptionPeriod().homeGym().name()).isEqualTo("Alpha");
     }
 
+    @Test
+    void homeGymModeFiltersRowsAndReportsHomeUsageWithGeneralLimitFirst() {
+        when(homeGymLimits.generalLimitFirst()).thenReturn(true);
+        Subscription subscription = subscription(50L, 3L, EntryMode.HOME_GYM, 30);
+        when(subscriptionResolver.resolve(USER)).thenReturn(subscription);
+        SubscriptionHomeGym active = new SubscriptionHomeGym();
+        active.setSubscriptionId(50L);
+        active.setGymId(10L);
+        active.setStatus(HomeGymStatus.ACTIVE);
+        when(homeGymRepository.findFirstBySubscriptionIdAndStatusOrderBySelectedAtDesc(
+                50L, HomeGymStatus.ACTIVE)).thenReturn(java.util.Optional.of(active));
+
+        GymVisit home = visit(6L, 10L, "Alpha", LocalDateTime.of(2026, 11, 1, 18, 0),
+                VisitEntryType.HOME_UNLIMITED, subscription);
+        when(gymVisitRepository.findHistory(eq(USER), any(), any(), eq("HOME_GYM"), eq(false), eq(0L),
+                eq(false), any(), any(), any(), any(Pageable.class))).thenReturn(List.of(home));
+        when(gymVisitRepository.findFirstBySubscriptionIdAndGymIdAndEntryTypeAndGymNameIsNotNullOrderByCheckedInAtDesc(
+                50L, 10L, VisitEntryType.HOME_UNLIMITED)).thenReturn(java.util.Optional.of(home));
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                50L, LocalDate.of(2026, 10, 5), VisitEntryType.HOME_UNLIMITED)).thenReturn(7L);
+        when(packageRepository.findAllById(any())).thenReturn(List.of(packageRow(3L, "Gold")));
+
+        VisitHistoryResponse response = service.getHistory(USER, query(
+                null, null, null, null, null, VisitHistoryMode.HOME_GYM, null, 20));
+
+        assertThat(response.items()).hasSize(1);
+        assertThat(response.items().get(0).mode()).isEqualTo("HOME_GYM");
+        assertThat(response.subscriptionPeriod().mode()).isEqualTo("HOME_GYM");
+        assertThat(response.subscriptionPeriod().used()).isEqualTo(7);
+        assertThat(response.subscriptionPeriod().limit()).isEqualTo(12);
+        assertThat(response.subscriptionPeriod().homeGym().used()).isEqualTo(7);
+        assertThat(response.subscriptionPeriod().homeGym().limit()).isEqualTo(30);
+        assertThat(response.subscriptionPeriod().homeGym().name()).isEqualTo("Alpha");
+    }
+
     // ------------------------------------------------------------------
     // Limits are clamped and defaults applied
     // ------------------------------------------------------------------
