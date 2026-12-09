@@ -19,6 +19,7 @@ service UserSubscriptionService {
   rpc RestoreSession(RestoreSessionRequest) returns (RestoreSessionResponse);
   rpc ConsumeFrozenSession(ConsumeFrozenSessionRequest) returns (ConsumeFrozenSessionResponse);
   rpc TerminateActiveFreeze(TerminateActiveFreezeRequest) returns (TerminateActiveFreezeResponse);
+  rpc RemoveAllSubscriptionsOfUser(RemoveAllSubscriptionsOfUserRequest) returns (RemoveAllSubscriptionsOfUserResponse);
   rpc GetHomeGymContext(GetHomeGymContextRequest) returns (GetHomeGymContextResponse);
 }
 
@@ -151,4 +152,12 @@ message GetFilteredUserIdsRequest {
   int32 duration_months = 2;
   string subscription_status = 3; // ACTIVE, FINISHED, FROZEN, LAST_7_DAYS
   string sort_by = 4; // FINISH_DATE_ASC, FINISH_DATE_DESC
+}
+
+message RemoveAllSubscriptionsOfUserRequest {
+  int64 user_id = 1;
+}
+
+message RemoveAllSubscriptionsOfUserResponse {
+  bool success = 1;
 }
