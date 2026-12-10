@@ -121,6 +121,7 @@ message ActiveSubscriptionResponse {
   string payment_method = 7;       // manual admin selection, empty when unset
   string payment_provider = 8;     // purchase rail (ABB_BNPL, KAPITAL_BOL_ODE, ...)
   bool home_gym_mode = 9;          // the home gym stays open after remaining_limit hits 0
+  int64 subscription_id = 10;
 }
 
 message GetUserIdsByPackageIdRequest {

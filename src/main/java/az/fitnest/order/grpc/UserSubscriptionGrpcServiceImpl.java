@@ -81,6 +81,7 @@ public class UserSubscriptionGrpcServiceImpl extends az.fitnest.order.grpc.UserS
             if (sub.getPaymentMethod() != null) grpcResponse.setPaymentMethod(sub.getPaymentMethod());
             if (sub.getPaymentProvider() != null) grpcResponse.setPaymentProvider(sub.getPaymentProvider());
             grpcResponse.setHomeGymMode(sub.isHomeGymMode());
+            if (sub.getSubscriptionId() != null) grpcResponse.setSubscriptionId(sub.getSubscriptionId());
         }
         return grpcResponse.build();
     }
