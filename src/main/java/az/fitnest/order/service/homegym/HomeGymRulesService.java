@@ -108,10 +108,13 @@ public class HomeGymRulesService {
 
         List<HomeGymRulesResponse.Item> items = new ArrayList<>(ITEM_KEYS.size());
         for (String itemKey : ITEM_KEYS) {
+            // While the flag is on, leaving the home gym asks for a confirmation (R5).
+            String textKey = "switch_to_standard".equals(itemKey) && limits.generalLimitFirst()
+                    ? itemKey + ".confirm" : itemKey;
             items.add(new HomeGymRulesResponse.Item(
                     itemKey,
-                    message(ITEM_PREFIX + itemKey + ".title", locale),
-                    substitutor.replace(message(ITEM_PREFIX + itemKey + ".text", locale))));
+                    message(ITEM_PREFIX + textKey + ".title", locale),
+                    substitutor.replace(message(ITEM_PREFIX + textKey + ".text", locale))));
         }
 
         return new HomeGymRulesResponse(

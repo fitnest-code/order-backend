@@ -300,15 +300,9 @@ public class VisitHistoryService {
 
         int homeLimit = limits.homeGymMonthlyLimit();
         int standardLimit = limits.effectiveMonthlyLimit(current.getTotalLimit());
-        boolean generalFirst = homeGymLimits.generalLimitFirst();
         int used;
         int limit;
-        if (generalFirst) {
-            // The general limit comes first in every mode; the home-gym 30 is reported in homeGym.
-            limit = mode == EntryMode.HOME_GYM
-                    ? Math.min(standardLimit, limits.standardMonthlyLimit()) : standardLimit;
-            used = (int) Math.min(homeVisits + standardVisits, limit);
-        } else if (mode == EntryMode.HOME_GYM) {
+        if (mode == EntryMode.HOME_GYM) {
             used = (int) homeVisits;
             limit = homeLimit;
         } else if (mode == EntryMode.STANDARD) {
@@ -371,7 +365,6 @@ public class VisitHistoryService {
         }
 
         HomeGymLimits.Snapshot limits = homeGymLimits.snapshot();
-        boolean generalFirst = homeGymLimits.generalLimitFirst();
         int homeLimit = limits.homeGymMonthlyLimit();
         for (CounterKey key : periods.keySet()) {
             Subscription subscription = subscriptions.get(key.subscriptionId());
@@ -382,11 +375,8 @@ public class VisitHistoryService {
             for (GymVisit visit : gymVisitRepository.findCountableForCounter(
                     key.subscriptionId(), key.periodStart())) {
                 total++;
-                boolean atHome = visit.getEntryType() == VisitEntryType.HOME_UNLIMITED;
-                if (atHome) {
+                if (visit.getEntryType() == VisitEntryType.HOME_UNLIMITED) {
                     home++;
-                }
-                if (atHome && !(generalFirst && total <= Math.min(standardLimit, limits.standardMonthlyLimit()))) {
                     counters.put(visit.getId(),
                             new VisitHistoryResponse.CounterAfter((int) home, homeLimit));
                 } else {

@@ -1,5 +1,6 @@
 package az.fitnest.order.service.homegym;
 
+import az.fitnest.order.client.CatalogServiceGrpcClient;
 import az.fitnest.order.config.HomeGymLimits;
 import az.fitnest.order.dto.homegym.HomeGymCheckInContext;
 import az.fitnest.order.dto.homegym.HomeGymCheckInResult;
@@ -71,6 +72,7 @@ class HomeGymCheckInDecisionTest {
     @Mock private SubscriptionEventPublisher eventPublisher;
     @Mock private HomeGymLimits homeGymLimits;
     @Mock private VisitAttemptRecorder attemptRecorder;
+    @Mock private CatalogServiceGrpcClient catalogClient;
 
     @InjectMocks private HomeGymCheckInService service;
 
@@ -224,6 +226,44 @@ class HomeGymCheckInDecisionTest {
         assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
         assertEquals(EntryMode.HOME_GYM, subscription.getEntryMode());
         verifyNoInteractions(confirmationTokenRepository);
+    }
+
+    @Test
+    void withGeneralLimitFirstAnotherGymAsksForConfirmation() {
+        when(homeGymLimits.generalLimitFirst()).thenReturn(true);
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = activeHomeGym();
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertEquals(CheckInDecision.CONFIRMATION_REQUIRED, result.decision());
+        assertEquals(SWITCH, result.confirmationType());
+        assertTrue(result.confirmationToken().startsWith("c-"));
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        verify(gymVisitRepository, never()).save(any(GymVisit.class));
+    }
+
+    @Test
+    void withGeneralLimitFirstAConfirmedSwitchRemovesTheHomeGym() {
+        when(homeGymLimits.generalLimitFirst()).thenReturn(true);
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setRemainingLimit(10);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = activeHomeGym();
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));
+        when(confirmationTokenRepository.findByTokenAndUsedAtIsNull(TOKEN)).thenReturn(Optional.of(
+                HomeGymConfirmationToken.builder().token(TOKEN).userId(9L).subscriptionId(5L).targetGymId(200L)
+                        .confirmationType(az.fitnest.order.model.enums.ConfirmationType.SWITCH_TO_STANDARD)
+                        .createdAt(NOW.minusMinutes(1)).expiresAt(NOW.plusMinutes(4)).build()));
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, SWITCH, TOKEN));
+
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(HomeGymStatus.REMOVED_BY_SWITCH, active.getStatus());
+        assertEquals(EntryMode.STANDARD, subscription.getEntryMode());
+        assertEquals(9, subscription.getRemainingLimit());
     }
 
     // ------------------------------------------------------------------
