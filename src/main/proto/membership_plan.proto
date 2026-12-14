@@ -9,6 +9,7 @@ option java_outer_classname = "SubscriptionPackageProto";
 service SubscriptionPackageService {
   rpc GetGymPlans(GetGymPlansRequest) returns (GetGymPlansResponse); 
   rpc CheckIn(CheckInRequest) returns (CheckInResponse);
+  rpc ChangeVisitCategory(ChangeVisitCategoryRequest) returns (ChangeVisitCategoryResponse);
 
   rpc CheckPlanExists(CheckPlanExistsRequest) returns (CheckPlanExistsResponse);
   rpc CheckOptionInPackageExists(CheckOptionInPackageExistsRequest) returns (CheckOptionInPackageExistsResponse);
@@ -93,6 +94,22 @@ message CheckInRequest {
   optional int64 category_id = 13;
   // True when category_id is a subcategory of the gym: the home-gym bonus does not cover it.
   bool subcategory = 14;
+}
+
+// Zone correction right after a QR entry (SCRUM-285).
+message ChangeVisitCategoryRequest {
+  int64 user_id = 1;
+  int64 gym_id = 2;
+  int64 visit_id = 3;
+  int64 category_id = 4;
+  bool subcategory = 5;
+  double single_price = 6;
+  double unlimited_price = 7;
+}
+
+message ChangeVisitCategoryResponse {
+  // Empty when changed.
+  string error = 1;
 }
 
 message CheckInResponse {

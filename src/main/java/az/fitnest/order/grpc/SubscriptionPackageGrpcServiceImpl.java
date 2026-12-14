@@ -97,6 +97,26 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
         responseObserver.onCompleted();
     }
 
+    @Override
+    public void changeVisitCategory(az.fitnest.order.grpc.ChangeVisitCategoryRequest request,
+                                    StreamObserver<az.fitnest.order.grpc.ChangeVisitCategoryResponse> responseObserver) {
+        try {
+            String error = homeGymCheckInService.changeCategory(request.getUserId(), request.getGymId(),
+                    request.getVisitId(), request.getCategoryId(), request.getSubcategory(),
+                    java.math.BigDecimal.valueOf(request.getSinglePrice()),
+                    java.math.BigDecimal.valueOf(request.getUnlimitedPrice()));
+            responseObserver.onNext(az.fitnest.order.grpc.ChangeVisitCategoryResponse.newBuilder()
+                    .setError(error != null ? error : "").build());
+        } catch (Exception e) {
+            responseObserver.onError(io.grpc.Status.INTERNAL
+                    .withDescription("Failed to change visit category: " + e.getMessage())
+                    .withCause(e)
+                    .asRuntimeException());
+            return;
+        }
+        responseObserver.onCompleted();
+    }
+
     private String emptyToNull(String value) {
         return value == null || value.isBlank() ? null : value;
     }

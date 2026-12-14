@@ -26,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -47,6 +48,8 @@ public class HomeGymCheckInService {
 
     public static final String CONFIRMATION_SWITCH_TO_STANDARD = "SWITCH_TO_STANDARD";
     private static final int CONFIRMATION_TTL_MINUTES = 5;
+    /** The app offers "change" for 7 seconds; the rest covers picking the zone and the network. */
+    static final int CATEGORY_CHANGE_SECONDS = 30;
 
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionHomeGymRepository homeGymRepository;
@@ -265,6 +268,44 @@ public class HomeGymCheckInService {
                 VisitEntryType.STANDARD, visit, null, standardVisitsUsed + 1, limit, homeVisits, mode);
     }
 
+    /**
+     * Corrects the zone of an entry that was just made, once. Only the category and its price change: the
+     * entry stays one STANDARD visit. Home-gym entries are excluded because they would also move the bonus.
+     *
+     * @return null when changed, otherwise the refusal code
+     */
+    @Transactional
+    public String changeCategory(Long userId, Long gymId, Long visitId, Long categoryId, boolean subcategory,
+                                 BigDecimal singlePrice, BigDecimal unlimitedPrice) {
+        // Same lock as check-in, so two taps cannot both pass the "once" check.
+        Subscription subscription = lockCurrentSubscription(userId);
+        GymVisit visit = gymVisitRepository.findById(visitId).orElse(null);
+        if (subscription == null || visit == null || !visit.getUserId().equals(userId)
+                || !visit.getGymId().equals(gymId)
+                || !visit.getSubscriptionId().equals(subscription.getSubscriptionId())) {
+            return "ENTRY_NOT_FOUND";
+        }
+        LocalDateTime now = periodCalculator.now();
+        if (visit.getCheckedInAt().plusSeconds(CATEGORY_CHANGE_SECONDS).isBefore(now)) {
+            return "CORRECTION_WINDOW_EXPIRED";
+        }
+        if (visit.getCategoryChangedAt() != null) {
+            return "CORRECTION_ALREADY_USED";
+        }
+        boolean homeGymHere = homeGymRepository.findActiveForUpdate(subscription.getSubscriptionId())
+                .map(active -> active.getGymId().equals(gymId)).orElse(false);
+        if (visit.getEntryType() != VisitEntryType.STANDARD || gymId.equals(visit.getHomeGymId()) || homeGymHere) {
+            return "CORRECTION_NOT_ALLOWED";
+        }
+        visit.setCategoryId(categoryId);
+        visit.setSubcategory(subcategory);
+        visit.setSinglePrice(singlePrice);
+        visit.setUnlimitedPrice(unlimitedPrice);
+        visit.setCategoryChangedAt(now);
+        gymVisitRepository.save(visit);
+        return null;
+    }
+
     // ------------------------------------------------------------------
     // Decisions
     // ------------------------------------------------------------------
@@ -281,7 +322,8 @@ public class HomeGymCheckInService {
                 homeGymId,
                 null,
                 standardVisits,
-                limit,
+                // The success screen is monthly (12) even if the plan holds more; enforcement keeps the plan limit.
+                Math.min(limit, homeGymLimits.snapshot().standardMonthlyLimit()),
                 homeVisits,
                 null,
                 null,

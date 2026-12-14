@@ -360,6 +360,61 @@ class HomeGymCheckInDecisionTest {
         verify(gymVisitRepository, never()).save(any(GymVisit.class));
     }
 
+    @Test
+    void successShowsTheMonthlyLimitOfAMultiMonthPlan() {
+        Subscription subscription = subscription(EntryMode.STANDARD);
+        subscription.setTotalLimit(144);
+        subscription.setRemainingLimit(100);
+        givenLockedSubscription(subscription);
+        // 13th visit of the month: still allowed by the 144-visit plan.
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.STANDARD)).thenReturn(12L);
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertTrue(result.success());
+        assertEquals(12, result.standardVisitsLimit());
+    }
+
+    @Test
+    void zoneCanBeChangedOnceRightAfterTheEntry() {
+        givenLockedSubscription(subscription(EntryMode.STANDARD));
+        GymVisit visit = givenVisit(NOW.minusSeconds(8), VisitEntryType.STANDARD, null);
+
+        assertNull(changeZone());
+        assertEquals(42L, visit.getCategoryId());
+        assertTrue(visit.getSubcategory());
+        assertEquals(0, new java.math.BigDecimal("7").compareTo(visit.getSinglePrice()));
+        assertEquals("CORRECTION_ALREADY_USED", changeZone());
+    }
+
+    @Test
+    void zoneChangeIsRefusedWhenLateOrWhenTheHomeGymIsInvolved() {
+        givenLockedSubscription(subscription(EntryMode.STANDARD));
+
+        givenVisit(NOW.minusSeconds(31), VisitEntryType.STANDARD, null);
+        assertEquals("CORRECTION_WINDOW_EXPIRED", changeZone());
+        givenVisit(NOW, VisitEntryType.HOME_UNLIMITED, 200L);
+        assertEquals("CORRECTION_NOT_ALLOWED", changeZone());
+        // A confirmed switch away from this gym's bonus.
+        givenVisit(NOW, VisitEntryType.STANDARD, 200L);
+        assertEquals("CORRECTION_NOT_ALLOWED", changeZone());
+        givenVisit(NOW, VisitEntryType.STANDARD, null).setUserId(999L);
+        assertEquals("ENTRY_NOT_FOUND", changeZone());
+    }
+
+    private String changeZone() {
+        return service.changeCategory(9L, 200L, 55L, 42L, true,
+                new java.math.BigDecimal("7.0"), java.math.BigDecimal.ZERO);
+    }
+
+    private GymVisit givenVisit(LocalDateTime at, VisitEntryType type, Long homeGymId) {
+        GymVisit visit = GymVisit.builder().id(55L).userId(9L).gymId(200L).subscriptionId(5L)
+                .checkedInAt(at).entryType(type).homeGymId(homeGymId).categoryId(1L).build();
+        when(gymVisitRepository.findById(55L)).thenReturn(Optional.of(visit));
+        return visit;
+    }
+
     private SubscriptionHomeGym givenHomeVisits(long count) {
         SubscriptionHomeGym active = activeHomeGym();
         when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));

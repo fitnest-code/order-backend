@@ -85,4 +85,8 @@ public class GymVisit {
     @Builder.Default
     @Column(name = "subcategory", nullable = false)
     private Boolean subcategory = false;
+
+    /** Set when the user corrected the zone right after entering; only one correction is allowed. */
+    @Column(name = "category_changed_at")
+    private LocalDateTime categoryChangedAt;
 }
