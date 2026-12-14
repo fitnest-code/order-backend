@@ -91,6 +91,8 @@ message CheckInRequest {
   string qr_scan_id = 12;
   // Catalog category scanned (mobile v5). Optional: 0 / unset = unknown (legacy clients).
   optional int64 category_id = 13;
+  // True when category_id is a subcategory of the gym: the home-gym bonus does not cover it.
+  bool subcategory = 14;
 }
 
 message CheckInResponse {

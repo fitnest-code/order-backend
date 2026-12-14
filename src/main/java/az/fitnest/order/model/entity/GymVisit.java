@@ -80,4 +80,9 @@ public class GymVisit {
     /** Catalog category scanned at check-in (parity with gym_entrance_history.category_id); null for legacy scans. */
     @Column(name = "category_id")
     private Long categoryId;
+
+    /** True for a subcategory visit: it is never covered by the home-gym bonus. */
+    @Builder.Default
+    @Column(name = "subcategory", nullable = false)
+    private Boolean subcategory = false;
 }

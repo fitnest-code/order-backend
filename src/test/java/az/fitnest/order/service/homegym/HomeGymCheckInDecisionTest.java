@@ -267,6 +267,96 @@ class HomeGymCheckInDecisionTest {
     }
 
     // ------------------------------------------------------------------
+    // SCRUM-237: subcategory picked at the home gym
+    // ------------------------------------------------------------------
+
+    @Test
+    void subcategoryAtTheHomeGymAsksForConfirmationAndChangesNothing() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setRemainingLimit(12);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = givenHomeVisits(5L);
+
+        HomeGymCheckInResult result = service.checkIn(subcategoryContext(false, null, null));
+
+        assertFalse(result.success());
+        assertEquals(CheckInDecision.HOME_GYM_CONFIRMATION_REQUIRED, result.decision());
+        assertEquals("home_gym.subcategory_warning", result.messageKey());
+        assertEquals(SWITCH, result.confirmationType());
+        assertTrue(result.confirmationToken().startsWith("c-"));
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        assertEquals(EntryMode.HOME_GYM, subscription.getEntryMode());
+        assertEquals(12, subscription.getRemainingLimit());
+        verify(gymVisitRepository, never()).save(any(GymVisit.class));
+    }
+
+    @Test
+    void confirmedSubcategoryDropsTheHomeGymAndCountsAsStandard() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setRemainingLimit(12);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = givenHomeVisits(5L);
+        when(confirmationTokenRepository.findByTokenAndUsedAtIsNull(TOKEN)).thenReturn(Optional.of(
+                HomeGymConfirmationToken.builder().token(TOKEN).userId(9L).subscriptionId(5L).targetGymId(100L)
+                        .confirmationType(az.fitnest.order.model.enums.ConfirmationType.SWITCH_TO_STANDARD)
+                        .createdAt(NOW.minusMinutes(1)).expiresAt(NOW.plusMinutes(4)).build()));
+
+        HomeGymCheckInResult result = service.checkIn(subcategoryContext(false, SWITCH, TOKEN));
+
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(6, result.standardVisitsUsed());
+        assertEquals(HomeGymStatus.REMOVED_BY_SWITCH, active.getStatus());
+        assertEquals(EntryMode.STANDARD, subscription.getEntryMode());
+        // 5 home visits + this one now count against the 12.
+        assertEquals(6, subscription.getRemainingLimit());
+        verify(gymVisitRepository).save(org.mockito.ArgumentMatchers.argThat((GymVisit visit) ->
+                visit.getEntryType() == VisitEntryType.STANDARD && visit.getSubcategory()
+                        && new java.math.BigDecimal("7").equals(visit.getSinglePrice())));
+    }
+
+    @Test
+    void subcategoryAtTheHomeGymIsRejectedOnceTheStandardLimitIsUsed() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = givenHomeVisits(12L);
+
+        HomeGymCheckInResult result = service.checkIn(subcategoryContext(false, null, null));
+
+        assertEquals(CheckInDecision.VISIT_LIMIT_EXCEEDED, result.decision());
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        verifyNoInteractions(confirmationTokenRepository);
+    }
+
+    @Test
+    void reservedSubcategoryAtTheHomeGymIsAStandardVisitAndKeepsTheHomeGym() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setFrozenSessions(1);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = givenHomeVisits(5L);
+
+        HomeGymCheckInResult result = service.checkIn(subcategoryContext(true, null, null));
+
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        verifyNoInteractions(confirmationTokenRepository);
+    }
+
+    private SubscriptionHomeGym givenHomeVisits(long count) {
+        SubscriptionHomeGym active = activeHomeGym();
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndTypeAndGym(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED, 100L)).thenReturn(count);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(count);
+        return active;
+    }
+
+    private static HomeGymCheckInContext subcategoryContext(boolean frozen, String confirmation, String token) {
+        return new HomeGymCheckInContext(9L, 100L, frozen, confirmation, token, null, null,
+                new java.math.BigDecimal("7"), null, null, null, 42L, true);
+    }
+
+    // ------------------------------------------------------------------
     // R21: home-gym daily and monthly gates
     // ------------------------------------------------------------------
 

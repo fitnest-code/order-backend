@@ -490,6 +490,39 @@ class HomeGymSelectionFlowTest {
     }
 
     @Test
+    void subcategoryVisitsNeverBecomeHomeVisits() {
+        givenSelectionState(100L, 2L);
+        givenGym(true, true, true);
+        GymVisit main = visit(31L, VisitEntryType.STANDARD, NOW.minusDays(5));
+        GymVisit pilates = visit(32L, VisitEntryType.STANDARD, NOW.minusDays(3));
+        pilates.setSubcategory(true);
+        when(gymVisitRepository.findBySubscriptionIdAndGymIdAndPeriodStartOrderByCheckedInAtAsc(
+                5L, 100L, PERIOD_START)).thenReturn(List.of(main, pilates));
+
+        service.selectHomeGym(9L, 5L, new HomeGymSelectRequest(100L, HomeGymSource.SUGGESTED), "key-1", false);
+
+        assertEquals(VisitEntryType.HOME_UNLIMITED, main.getEntryType());
+        assertEquals(VisitEntryType.STANDARD, pilates.getEntryType());
+        // Only the main-category visit gives its unit back (10 -> 11).
+        assertEquals(11, subscriptionRepository.findByIdForUpdate(5L).orElseThrow().getRemainingLimit());
+    }
+
+    @Test
+    void firstQrSelectionLeavesASubcategoryVisitStandard() {
+        givenSelectionState(null, 0);
+        givenGym(true, true, true);
+        GymVisit pilates = visit(31L, VisitEntryType.STANDARD, NOW.minusHours(1));
+        pilates.setSubcategory(true);
+        when(gymVisitRepository.findFirstBySubscriptionIdAndGymIdAndEntryTypeAndPeriodStartOrderByCheckedInAtDesc(
+                5L, 100L, VisitEntryType.STANDARD, PERIOD_START)).thenReturn(Optional.of(pilates));
+
+        service.selectHomeGym(9L, 5L, new HomeGymSelectRequest(100L, HomeGymSource.FIRST_QR), "key-1", false);
+
+        assertEquals(VisitEntryType.STANDARD, pilates.getEntryType());
+        assertEquals(10, subscriptionRepository.findByIdForUpdate(5L).orElseThrow().getRemainingLimit());
+    }
+
+    @Test
     void r19SelectionConvertsTheMonthsVisitsAtTheSoleGymWithGeneralLimitFirst() {
         when(homeGymLimits.generalLimitFirst()).thenReturn(true);
         givenSelectionState(100L, 2L);

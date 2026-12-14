@@ -20,7 +20,8 @@ public record HomeGymCheckInContext(
         BigDecimal unlimitedPrice,
         String qrScanId,
         String gymName,
-        Long categoryId) {
+        Long categoryId,
+        boolean subcategory) {
 
     /** Backwards-compatible constructor for callers that do not carry a category. */
     public HomeGymCheckInContext(Long userId,
@@ -35,7 +36,7 @@ public record HomeGymCheckInContext(
                                  String qrScanId,
                                  String gymName) {
         this(userId, gymId, consumeFrozen, confirmation, confirmationToken, timeSlotRuleId,
-                pricePackage, singlePrice, unlimitedPrice, qrScanId, gymName, null);
+                pricePackage, singlePrice, unlimitedPrice, qrScanId, gymName, null, false);
     }
 
     /** Backwards-compatible constructor for callers that do not carry a gym name. */
@@ -50,6 +51,6 @@ public record HomeGymCheckInContext(
                                  BigDecimal unlimitedPrice,
                                  String qrScanId) {
         this(userId, gymId, consumeFrozen, confirmation, confirmationToken, timeSlotRuleId,
-                pricePackage, singlePrice, unlimitedPrice, qrScanId, null, null);
+                pricePackage, singlePrice, unlimitedPrice, qrScanId, null, null, false);
     }
 }

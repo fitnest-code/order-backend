@@ -293,7 +293,8 @@ public class HomeGymService {
                 .findFirstBySubscriptionIdAndGymIdAndEntryTypeAndPeriodStartOrderByCheckedInAtDesc(
                         subscription.getSubscriptionId(), gymId, VisitEntryType.STANDARD, periodStart)
                 .orElse(null);
-        if (visit == null || Boolean.FALSE.equals(visit.getCountsTowardsLimit())) {
+        if (visit == null || Boolean.FALSE.equals(visit.getCountsTowardsLimit())
+                || Boolean.TRUE.equals(visit.getSubcategory())) {
             return;
         }
         if (visit.getCheckedInAt() == null
@@ -320,7 +321,8 @@ public class HomeGymService {
         int converted = 0;
         for (GymVisit visit : visits) {
             if (visit.getEntryType() == VisitEntryType.STANDARD
-                    && !Boolean.FALSE.equals(visit.getCountsTowardsLimit())) {
+                    && !Boolean.FALSE.equals(visit.getCountsTowardsLimit())
+                    && !Boolean.TRUE.equals(visit.getSubcategory())) {
                 visit.setEntryType(VisitEntryType.HOME_UNLIMITED);
                 visit.setHomeGymId(gymId);
                 gymVisitRepository.save(visit);
