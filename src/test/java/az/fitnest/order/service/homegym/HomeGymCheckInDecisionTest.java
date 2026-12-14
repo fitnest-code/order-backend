@@ -274,10 +274,14 @@ class HomeGymCheckInDecisionTest {
     void subcategoryAtTheHomeGymAsksForConfirmationAndChangesNothing() {
         Subscription subscription = subscription(EntryMode.HOME_GYM);
         subscription.setRemainingLimit(12);
+        subscription.setTotalLimit(144); // 12-month plan: the sheet still shows 5 / 12
         givenLockedSubscription(subscription);
         SubscriptionHomeGym active = givenHomeVisits(5L);
 
         HomeGymCheckInResult result = service.checkIn(subcategoryContext(false, null, null));
+
+        assertEquals(12, result.standardVisitsLimit());
+        assertEquals(5, result.homeVisitsThisPeriod());
 
         assertFalse(result.success());
         assertEquals(CheckInDecision.HOME_GYM_CONFIRMATION_REQUIRED, result.decision());

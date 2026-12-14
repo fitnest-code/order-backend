@@ -354,7 +354,9 @@ public class HomeGymCheckInService {
                 ? validateConfirmationToken(context, subscription, active, homeVisits, now, config)
                 : null;
         if (token == null) {
-            return confirmationRequired(subscription, gymId, active, homeVisits, standardVisits, limit, now);
+            // The allowance that applies here is monthly (12), even if the plan holds more.
+            return confirmationRequired(subscription, gymId, active, homeVisits, standardVisits,
+                    Math.min(limit, config.standardMonthlyLimit()), now);
         }
         token.setUsedAt(now);
         confirmationTokenRepository.save(token);
