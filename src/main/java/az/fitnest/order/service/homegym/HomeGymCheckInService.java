@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -127,8 +128,9 @@ public class HomeGymCheckInService {
                             subscription.getSubscriptionId(), context.qrScanId())
                     .orElse(null);
             if (duplicate != null) {
-                // T-16: an id may only be replayed for the gym it was first used at.
-                if (!duplicate.getGymId().equals(gymId)) {
+                // T-16: an id may only be replayed for the gym and category it was first used at.
+                if (!duplicate.getGymId().equals(gymId)
+                        || !Objects.equals(duplicate.getCategoryId(), context.categoryId())) {
                     return rejected(CheckInDecision.QR_SCAN_CONFLICT, config);
                 }
                 VisitEntryType duplicateType = duplicate.getEntryType() != null

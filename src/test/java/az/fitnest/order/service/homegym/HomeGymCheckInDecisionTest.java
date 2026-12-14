@@ -341,6 +341,21 @@ class HomeGymCheckInDecisionTest {
         verifyNoInteractions(confirmationTokenRepository);
     }
 
+    @Test
+    void aScanIdCannotBeReplayedWithAnotherCategory() {
+        String scanId = "7b0f7c1e-3c55-4a3e-9d2b-0c6f5b1a2d3e";
+        givenLockedSubscription(subscription(EntryMode.STANDARD));
+        when(gymVisitRepository.findFirstBySubscriptionIdAndQrScanIdOrderByCheckedInAtDesc(5L, scanId))
+                .thenReturn(Optional.of(GymVisit.builder().id(1L).gymId(100L).categoryId(7L)
+                        .entryType(VisitEntryType.STANDARD).build()));
+
+        HomeGymCheckInResult result = service.checkIn(new HomeGymCheckInContext(9L, 100L, false, null, null,
+                null, null, null, null, scanId, null, 42L, true));
+
+        assertEquals(CheckInDecision.QR_SCAN_CONFLICT, result.decision());
+        verify(gymVisitRepository, never()).save(any(GymVisit.class));
+    }
+
     private SubscriptionHomeGym givenHomeVisits(long count) {
         SubscriptionHomeGym active = activeHomeGym();
         when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));

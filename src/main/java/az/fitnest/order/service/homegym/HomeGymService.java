@@ -198,7 +198,7 @@ public class HomeGymService {
         HomeGymSelectionPolicy.SelectionState selection = active == null
                 ? selectionPolicy.evaluate(subscriptionId, periodStart) : null;
         if (selection != null) {
-            if (selection.multipleGyms()
+            if (!selection.open()
                     || (selection.soleGymId() != null && !selection.soleGymId().equals(request.gymId()))) {
                 throw new HomeGymException("HOME_GYM_SELECTION_CLOSED", HttpStatus.CONFLICT,
                         "error.home_gym.selection_closed");
@@ -740,10 +740,10 @@ public class HomeGymService {
         } else {
             HomeGymSelectionPolicy.SelectionState selection =
                     selectionPolicy.evaluate(subscription.getSubscriptionId(), periodStart);
-            if (selection.multipleGyms()) {
-                // R20: visits at two or more gyms close the selection until next month.
+            if (!selection.open()) {
+                // R20: visits at two or more gyms, or a confirmed switch, close the selection until next month.
                 canSelect = false;
-                selectBlockedReason = HomeGymSelectionPolicy.MULTIPLE_GYMS_THIS_PERIOD;
+                selectBlockedReason = selection.blockedReason();
                 selectAvailableFrom = periodCalculator.toOffset(periodEnds);
             } else if (selection.soleGymId() != null) {
                 // R19: only the visited gym may be selected; suggest it when it is eligible.

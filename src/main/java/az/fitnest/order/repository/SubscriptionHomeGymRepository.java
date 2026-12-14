@@ -44,6 +44,9 @@ public interface SubscriptionHomeGymRepository extends JpaRepository<Subscriptio
 
     boolean existsBySubscriptionIdAndStatus(Long subscriptionId, HomeGymStatus status);
 
+    boolean existsBySubscriptionIdAndStatusAndEndedAtGreaterThanEqual(
+            Long subscriptionId, HomeGymStatus status, LocalDateTime endedAt);
+
     boolean existsBySubscriptionId(Long subscriptionId);
 
     /** Statuses ever recorded for one subscription: one round-trip instead of one per status. */
