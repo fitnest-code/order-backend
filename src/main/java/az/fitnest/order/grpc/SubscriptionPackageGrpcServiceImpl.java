@@ -221,14 +221,12 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
                         // Legacy payment (gym epoint/ABB/BOB init) re-quotes here — must match BF checkout,
                         // not raw price_discounted, or display (v1 campaign) and charge diverge.
                         Long userId = request.getUserId() == 0 ? null : request.getUserId();
-                        double amount = resolveChargeAmount(optEntity, userId, pkg.getId());
                         String currency = pkg.getCurrency() != null ? pkg.getCurrency() : "AZN";
-                        GetOptionDetailsResponse response = GetOptionDetailsResponse.newBuilder()
-                            .setAmount(amount)
+                        GetOptionDetailsResponse.Builder response = GetOptionDetailsResponse.newBuilder()
                             .setCurrency(currency)
-                            .setDurationMonths(optEntity.getDurationMonths() != null ? optEntity.getDurationMonths() : 0)
-                            .build();
-                        responseObserver.onNext(response);
+                            .setDurationMonths(optEntity.getDurationMonths() != null ? optEntity.getDurationMonths() : 0);
+                        setCharge(response, optEntity, userId, pkg.getId());
+                        responseObserver.onNext(response.build());
                         responseObserver.onCompleted();
                         return;
                     }
@@ -249,19 +247,24 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
      * Same rule as {@code PricingCheckoutService}: campaign final from priceStandard when applicable;
      * otherwise legacy {@code priceDiscounted ?: priceStandard}.
      */
-    double resolveChargeAmount(PackageOption option, Long userId, Long packageId) {
+    private void setCharge(GetOptionDetailsResponse.Builder response, PackageOption option, Long userId, Long packageId) {
         BigDecimal standard = option.getPriceStandard();
         Integer months = option.getDurationMonths();
         if (standard != null && months != null && months > 0) {
             PricingDto pricing = pricingCampaignService.computePricing(standard, months, userId, packageId);
             if (pricing.campaignApplied() && pricing.finalPrice() != null) {
-                return pricing.finalPrice().doubleValue();
+                response.setAmount(pricing.finalPrice().doubleValue());
+                if (pricing.campaignId() != null) {
+                    response.setCampaignId(pricing.campaignId().toString());
+                }
+                return;
             }
         }
         if (option.getPriceDiscounted() != null) {
-            return option.getPriceDiscounted().doubleValue();
+            response.setAmount(option.getPriceDiscounted().doubleValue());
+            return;
         }
-        return standard != null ? standard.doubleValue() : 0.0;
+        response.setAmount(standard != null ? standard.doubleValue() : 0.0);
     }
 
     private SubscriptionPackageInfo mapPackageToGrpc(SubscriptionPackage pkg) {
