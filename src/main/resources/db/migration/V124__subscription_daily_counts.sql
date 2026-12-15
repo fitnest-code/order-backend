@@ -1,4 +1,3 @@
--- Repeatable, not versioned: it reaches production before V122 and V123, which Flyway would then skip.
 -- One row per day, plan and status. Past ACTIVE counts cannot be rebuilt from subscriptions
 -- (used-up, replaced and cancelled rows keep their original end_at), so they are recorded daily.
 CREATE TABLE IF NOT EXISTS subscription_daily_counts (
