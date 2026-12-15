@@ -106,6 +106,13 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
             @org.springframework.data.repository.query.Param("cutoff") LocalDateTime cutoff,
             @org.springframework.data.repository.query.Param("now") LocalDateTime now);
 
+    /** Ids only: the caller must lock the row fresh, not reuse a stale loaded entity. */
+    @org.springframework.data.jpa.repository.Query("SELECT s.subscriptionId FROM Subscription s " +
+            "WHERE s.purchasePaymentProvider = :provider AND s.purchasePaymentOrderId = :orderId")
+    List<Long> findIdsByPurchasePayment(
+            @org.springframework.data.repository.query.Param("provider") String provider,
+            @org.springframework.data.repository.query.Param("orderId") String orderId);
+
     void deleteByUserId(Long userId);
 }
 

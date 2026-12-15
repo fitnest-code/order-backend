@@ -3,6 +3,8 @@ package az.fitnest.order.event;
 import az.fitnest.order.model.entity.Order;
 import az.fitnest.order.pricingcampaign.service.PricingCampaignService;
 import az.fitnest.order.repository.OrderRepository;
+import az.fitnest.order.service.homegym.HomeGymService;
+import az.fitnest.order.service.impl.UserSubscriptionService;
 import az.fitnest.order.service.promo.PromoOrderService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +24,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -32,13 +36,16 @@ class PaymentEventListenerTest {
     @Mock private PromoOrderService promoOrderService;
     @Mock private OrderRepository orderRepository;
     @Mock private PricingCampaignService pricingCampaignService;
+    @Mock private UserSubscriptionService userSubscriptionService;
+    @Mock private HomeGymService homeGymService;
 
     private PaymentEventListener listener;
 
     @BeforeEach
     void setUp() {
         listener = new PaymentEventListener(
-                new ObjectMapper(), promoOrderService, orderRepository, pricingCampaignService);
+                new ObjectMapper(), promoOrderService, orderRepository, pricingCampaignService,
+                userSubscriptionService, homeGymService);
     }
 
     @Test
@@ -73,8 +80,25 @@ class PaymentEventListenerTest {
     }
 
     @Test
+    void bnplReversed_cancelsItsSubscriptionAndEndsHomeGym() {
+        when(userSubscriptionService.cancelForRefundedPurchase("ABB_BNPL", "2830")).thenReturn(List.of(77L));
+
+        listener.consumePaymentEvent(
+                "{\"eventType\":\"PAYMENT_REVERSED\",\"orderId\":\"2830\",\"provider\":\"ABB_BNPL\"}");
+
+        verify(homeGymService).onRefund(77L);
+    }
+
+    @Test
+    void otherProviderReversed_keepsSubscription() {
+        listener.consumePaymentEvent(
+                "{\"eventType\":\"PAYMENT_REVERSED\",\"orderId\":\"ord_1\",\"provider\":\"KAPITAL\"}");
+
+        verifyNoInteractions(userSubscriptionService, homeGymService);
+    }
+
+    @Test
     void otherEventTypes_areIgnored() {
-        listener.consumePaymentEvent("{\"eventType\":\"PAYMENT_REVERSED\",\"orderId\":\"ord_1\"}");
         listener.consumePaymentEvent("{\"eventType\":\"CARD_REGISTERED\",\"orderId\":\"ord_1\"}");
 
         verify(promoOrderService, never()).releasePromoReservation(anyString());

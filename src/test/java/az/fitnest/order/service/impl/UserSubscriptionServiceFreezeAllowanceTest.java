@@ -85,6 +85,23 @@ class UserSubscriptionServiceFreezeAllowanceTest {
     @InjectMocks private UserSubscriptionService service;
 
     @Test
+    void bnplRefundCancelsOnlyTheLiveSubscriptionOfThatOrder() {
+        Subscription live = subscription(101L, 201L, 301L, "FROZEN");
+        Subscription finished = subscription(102L, 201L, 301L, "FINISHED");
+        when(subscriptionRepository.findIdsByPurchasePayment("ABB_BNPL", "2830")).thenReturn(List.of(101L, 102L));
+        when(subscriptionRepository.findByIdForUpdate(101L)).thenReturn(Optional.of(live));
+        when(subscriptionRepository.findByIdForUpdate(102L)).thenReturn(Optional.of(finished));
+
+        assertEquals(List.of(101L, 102L), service.cancelForRefundedPurchase("ABB_BNPL", "2830"));
+        // Redelivered event: no second cancellation.
+        service.cancelForRefundedPurchase("ABB_BNPL", "2830");
+
+        assertEquals("CANCELLED", live.getStatus());
+        assertEquals("FINISHED", finished.getStatus());
+        verify(subscriptionEventPublisher).publishSubscriptionEvent(live.getUserId(), "CANCELLED", 101L);
+    }
+
+    @Test
     void monthlyJobResetsMultiMonthAllowanceAndSkipsSingleMonth() {
         Subscription gold = subscription(101L, 201L, 301L, "ACTIVE");
         Subscription bronze = subscription(102L, 202L, 302L, "ACTIVE");

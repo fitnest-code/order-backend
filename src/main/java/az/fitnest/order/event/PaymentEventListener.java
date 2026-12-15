@@ -3,6 +3,8 @@ package az.fitnest.order.event;
 import az.fitnest.order.model.entity.Order;
 import az.fitnest.order.pricingcampaign.service.PricingCampaignService;
 import az.fitnest.order.repository.OrderRepository;
+import az.fitnest.order.service.homegym.HomeGymService;
+import az.fitnest.order.service.impl.UserSubscriptionService;
 import az.fitnest.order.service.promo.PromoOrderService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -11,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -22,6 +25,8 @@ import java.util.UUID;
  *   <li>{@code PAYMENT_SUCCEEDED} — mark Black Friday pricing-campaign redemption
  *       (one-shot; refunds do not clear it). Campaign id comes from the order snapshot
  *       or the outbox payload {@code campaignId} when present.</li>
+ *   <li>{@code PAYMENT_REVERSED} — full refund of an ABB BNPL order cancels its subscription
+ *       at once (PO decision). Other providers keep it ACTIVE until the paid period ends.</li>
  * </ul>
  */
 @Slf4j
@@ -32,6 +37,9 @@ public class PaymentEventListener {
     public static final String PAYMENT_FAILED = "PAYMENT_FAILED";
     public static final String PAYMENT_SUCCEEDED = "PAYMENT_SUCCEEDED";
 
+    public static final String PAYMENT_REVERSED = "PAYMENT_REVERSED";
+
+    static final String PROVIDER_ABB_BNPL = "ABB_BNPL";
     static final String TOPIC_PAYMENT_EVENTS = "payment-events";
     static final String GROUP_ID = "order-payment-events-group";
 
@@ -39,6 +47,8 @@ public class PaymentEventListener {
     private final PromoOrderService promoOrderService;
     private final OrderRepository orderRepository;
     private final PricingCampaignService pricingCampaignService;
+    private final UserSubscriptionService userSubscriptionService;
+    private final HomeGymService homeGymService;
 
     @KafkaListener(topics = TOPIC_PAYMENT_EVENTS, groupId = GROUP_ID)
     public void consumePaymentEvent(String message) {
@@ -66,7 +76,22 @@ public class PaymentEventListener {
 
         if (PAYMENT_SUCCEEDED.equals(eventType)) {
             redeemPricingCampaignIfPresent(event, orderId);
+            return;
         }
+
+        if (PAYMENT_REVERSED.equals(eventType)
+                && PROVIDER_ABB_BNPL.equals(stringValue(event.get("provider")))) {
+            cancelRefundedSubscription(orderId);
+        }
+    }
+
+    private void cancelRefundedSubscription(String orderId) {
+        List<Long> ids = userSubscriptionService.cancelForRefundedPurchase(PROVIDER_ABB_BNPL, orderId);
+        if (ids.isEmpty()) {
+            // Bought before the order id was stored on subscriptions: an admin must cancel it.
+            log.warn("Refunded ABB BNPL order {} has no linked subscription; cancel it manually", orderId);
+        }
+        ids.forEach(homeGymService::onRefund);
     }
 
     private void redeemPricingCampaignIfPresent(Map<String, Object> event, String orderId) {

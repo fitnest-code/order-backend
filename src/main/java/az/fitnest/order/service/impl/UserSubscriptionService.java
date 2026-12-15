@@ -959,6 +959,33 @@ public class UserSubscriptionService {
         subscriptionEventPublisher.publishSubscriptionEvent(userId, "REVOKED", subscription.getSubscriptionId());
     }
 
+    /**
+     * Full refund of a purchase: cancels only the subscription bought with that order.
+     * Safe to repeat; returns the matching ids even when they are already closed, so a
+     * redelivered event can finish the caller's remaining refund steps.
+     */
+    @Transactional
+    public List<Long> cancelForRefundedPurchase(String provider, String orderId) {
+        List<Long> ids = subscriptionRepository.findIdsByPurchasePayment(provider, orderId);
+        for (Long id : ids) {
+            // Runs in its own transaction and locks the row, so it must come before our lock.
+            freezeFinalizeService.terminateActive(id, "PAYMENT_REFUND_CANCEL");
+            Subscription sub = subscriptionRepository.findByIdForUpdate(id).orElse(null);
+            if (sub == null || !List.of("ACTIVE", "FROZEN", "PENDING").contains(sub.getStatus())) {
+                continue;
+            }
+            revokeCampaignBonusForRefund(id, null);
+            sub.setStatus("CANCELLED");
+            sub.setAutoPaymentEnabled(false);
+            sub.setFrozenAt(null);
+            sub.setUnfreezesAt(null);
+            subscriptionRepository.save(sub);
+            subscriptionEventPublisher.publishSubscriptionEvent(sub.getUserId(), "CANCELLED", id);
+            log.info("Cancelled subscription {} after full refund of {} order {}", id, provider, orderId);
+        }
+        return ids;
+    }
+
     @Transactional
     public void removeAllSubscriptionsOfUser(Long userId) {
         // Collect candidate IDs with cheap reads first, then lock + mutate each row.
