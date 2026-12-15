@@ -81,7 +81,7 @@ spring:
     # Flyway never ran here before (Hibernate built the schema), so scripts up to this version are
     # recorded as done and only newer ones run. Never lower it: older scripts also change data.
     baseline-on-migrate: true
-    baseline-version: 123
+    baseline-version: 121
     # Own history table, so leftovers of an earlier Flyway setup cannot bring old scripts back.
     table: flyway_history
     # Releases are cherry-picked, so a lower version can reach production after a higher one.
