@@ -1,6 +1,14 @@
 package az.fitnest.order.service.dashboard;
 
+import az.fitnest.order.dto.dashboard.DashboardPackageCard;
+import az.fitnest.order.dto.dashboard.DashboardPackageCard.DurationCount;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionSummaryResponse;
+import az.fitnest.order.model.entity.SubscriptionFreeze;
+import az.fitnest.order.model.entity.SubscriptionPackage;
+import az.fitnest.order.model.enums.FreezeStatus;
+import az.fitnest.order.repository.SubscriptionDailyCountRepository;
+import az.fitnest.order.repository.SubscriptionDailyCountRepository.DailyCount;
+import az.fitnest.order.repository.SubscriptionFreezeRepository;
 import az.fitnest.order.repository.SubscriptionHomeGymRepository;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
 import az.fitnest.order.repository.SubscriptionRepository;
@@ -11,14 +19,22 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class DashboardSubscriptionServiceTest {
+
+    /** Five days, so the period before is 5-9 November. */
+    private static final LocalDate FROM = LocalDate.of(2026, 11, 10);
+    private static final LocalDate TO = LocalDate.of(2026, 11, 14);
 
     @Mock
     private SubscriptionRepository subscriptionRepository;
@@ -26,34 +42,108 @@ class DashboardSubscriptionServiceTest {
     private SubscriptionPackageRepository subscriptionPackageRepository;
     @Mock
     private SubscriptionHomeGymRepository subscriptionHomeGymRepository;
+    @Mock
+    private SubscriptionFreezeRepository subscriptionFreezeRepository;
+    @Mock
+    private SubscriptionDailyCountRepository dailyCountRepository;
 
     @InjectMocks
     private DashboardSubscriptionService service;
 
     @Test
-    void summary_buildsCountsAndNullDelta() {
-        when(subscriptionRepository.countByStatus("ACTIVE")).thenReturn(10L);
-        when(subscriptionRepository.countByStatus("FROZEN")).thenReturn(2L);
-        when(subscriptionRepository.countByStatusInAndEndAtBetween(anyList(), any(), any())).thenReturn(3L);
-        when(subscriptionRepository.countByIsUpgradedAndStartAtBetween(eq(true), any(), any())).thenReturn(1L);
-        when(subscriptionRepository.countByStartAtBetween(any(), any())).thenReturn(4L, 5L, 0L);
-        when(subscriptionRepository.countGroupedByPackageAndStatus(anyList())).thenReturn(List.of());
-        when(subscriptionRepository.countStartedByPackageBetween(any(), any())).thenReturn(List.of());
-        when(subscriptionRepository.countEndingByPackageBetween(any(), any())).thenReturn(List.of());
-        when(subscriptionRepository.countStartsByDay(any(), any()))
-                .thenReturn(List.<Object[]>of(new Object[]{LocalDate.of(2026, 11, 1), 5L}));
+    void comparesEachPeriodWithTheOneBeforeIt() {
+        when(subscriptionRepository.countStartsByDay(LocalDate.of(2026, 11, 5).atStartOfDay(),
+                LocalDateTime.of(2026, 11, 14, 23, 59, 59, 999_999_000)))
+                .thenReturn(List.<Object[]>of(day(9, 2), day(10, 1), day(14, 2)));
+        when(subscriptionRepository.countEndsByDay(anyList(), any(), any()))
+                .thenReturn(List.<Object[]>of(day(5, 4), day(12, 3)));
+        when(subscriptionRepository.countRenewalsByDay(any(), any()))
+                .thenReturn(List.<Object[]>of(day(14, 1)));
+        when(subscriptionRepository.countByStartAtBetween(any(), any())).thenReturn(4L);
 
-        DashboardSubscriptionSummaryResponse res = service.getSummary(
-                LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30));
+        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO);
 
-        assertEquals(10L, res.activeCount());
-        assertEquals(2L, res.frozenCount());
-        assertEquals(3L, res.endedInPeriod());
-        assertEquals(1L, res.renewedInPeriod());
-        assertEquals(4L, res.last7DaysCount());
-        assertNull(res.activeDeltaPct());
+        assertEquals(List.of(1.0, 0.0, 0.0, 0.0, 2.0), res.sparkline());
+        assertEquals(50.0, res.activeDeltaPct());
         assertTrue(res.activePositiveTrend());
-        assertEquals(30, res.sparkline().size());
-        assertEquals(5.0, res.sparkline().get(0));
+        assertEquals(4L, res.last7DaysCount());
+        assertEquals(3L, res.endedInPeriod());
+        assertEquals(-1L, res.endedDelta());
+        assertEquals(List.of(0.0, 0.0, 3.0, 0.0, 0.0), res.endedSparkline());
+        assertEquals(1L, res.renewedInPeriod());
+        assertEquals(1L, res.renewedDelta());
+        assertNull(res.activeDelta());
+        assertEquals(List.of(), res.activeSparkline());
+    }
+
+    @Test
+    void buildsActiveHistoryAndPlanCards() {
+        when(subscriptionRepository.countGroupedByPackageAndStatus(List.of("ACTIVE", "FROZEN")))
+                .thenReturn(List.of(new Object[]{1L, "ACTIVE", 6L}, new Object[]{1L, "FROZEN", 1L},
+                        new Object[]{4L, "ACTIVE", 2L}));
+        when(subscriptionRepository.countActiveByPackageAndDuration())
+                .thenReturn(List.of(new Object[]{1L, 12, 1L}, new Object[]{1L, 1, 5L}, new Object[]{4L, 3, 2L}));
+        when(subscriptionPackageRepository.findAllOrdered()).thenReturn(List.of(
+                plan(1L, "Bronze", true), plan(2L, "Silver", true), plan(4L, "Old", false), plan(5L, "Unused", false)));
+        when(dailyCountRepository.findBetween(LocalDate.of(2026, 11, 9), TO)).thenReturn(List.of(
+                new DailyCount(LocalDate.of(2026, 11, 9), 1L, "ACTIVE", 5),
+                new DailyCount(LocalDate.of(2026, 11, 9), 1L, "FROZEN", 9),
+                new DailyCount(LocalDate.of(2026, 11, 11), 1L, "ACTIVE", 6),
+                new DailyCount(LocalDate.of(2026, 11, 11), 4L, "ACTIVE", 1),
+                new DailyCount(LocalDate.of(2026, 11, 14), 1L, "ACTIVE", 6),
+                new DailyCount(LocalDate.of(2026, 11, 14), 4L, "ACTIVE", 2)));
+
+        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO);
+
+        assertEquals(8L, res.activeCount());
+        assertEquals(1L, res.frozenCount());
+        assertEquals(3L, res.activeDelta());
+        assertEquals(List.of(5.0, 7.0, 7.0, 7.0, 8.0), res.activeSparkline());
+        assertEquals(List.of("Bronze", "Silver", "Old"),
+                res.packageCards().stream().map(DashboardPackageCard::packageName).toList());
+        DashboardPackageCard bronze = res.packageCards().get(0);
+        assertEquals(75.0, bronze.sharePct());
+        assertEquals(1L, bronze.activeDelta());
+        assertEquals(List.of(new DurationCount(1, 5), new DurationCount(12, 1)), bronze.durations());
+        assertEquals(0L, res.packageCards().get(1).activeCount());
+        assertEquals(2L, res.packageCards().get(2).activeDelta());
+    }
+
+    @Test
+    void countsFrozenSubscriptionsAtTheEndOfEachDay() {
+        when(subscriptionRepository.countGroupedByPackageAndStatus(anyList()))
+                .thenReturn(List.<Object[]>of(new Object[]{1L, "FROZEN", 1L}));
+        when(subscriptionFreezeRepository.findOverlapping(any(), any(), any())).thenReturn(List.of(
+                // Running, past its planned end until the worker closes it: still frozen.
+                freeze(FreezeStatus.ACTIVE, 12, 13, null),
+                // Ended early on the 11th.
+                freeze(FreezeStatus.ENDED_EARLY, 8, 14, 11),
+                freeze(FreezeStatus.COMPLETED, 9, 10, null)));
+
+        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO);
+
+        assertEquals(List.of(1.0, 0.0, 1.0, 1.0, 1.0), res.frozenSparkline());
+        assertEquals(-1L, res.frozenDelta());
+    }
+
+    private static Object[] day(int dayOfNovember, long count) {
+        return new Object[]{LocalDate.of(2026, 11, dayOfNovember), count};
+    }
+
+    private static SubscriptionPackage plan(Long id, String name, boolean active) {
+        SubscriptionPackage plan = new SubscriptionPackage();
+        plan.setId(id);
+        plan.setName(name);
+        plan.setIsActive(active);
+        return plan;
+    }
+
+    private static SubscriptionFreeze freeze(FreezeStatus status, int start, int planEnd, Integer actualEnd) {
+        return SubscriptionFreeze.builder()
+                .status(status)
+                .startAt(LocalDateTime.of(2026, 11, start, 12, 0))
+                .planEndAt(LocalDateTime.of(2026, 11, planEnd, 12, 0))
+                .actualEndAt(actualEnd == null ? null : LocalDateTime.of(2026, 11, actualEnd, 12, 0))
+                .build();
     }
 }

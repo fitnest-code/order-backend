@@ -34,4 +34,10 @@ public interface SubscriptionFreezeRepository extends JpaRepository<Subscription
     boolean existsBySubscriptionIdAndStatus(Long subscriptionId, FreezeStatus status);
 
     List<SubscriptionFreeze> findTop50ByUserIdOrderByCreatedAtDesc(Long userId);
+
+    /** Dashboard: freezes that touch the range, to count frozen subscriptions per day. */
+    @Query("SELECT f FROM SubscriptionFreeze f WHERE f.startAt <= :end AND (f.status = :active " +
+            "OR COALESCE(f.actualEndAt, f.planEndAt) >= :start)")
+    List<SubscriptionFreeze> findOverlapping(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
+                                             @Param("active") FreezeStatus active);
 }

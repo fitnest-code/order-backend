@@ -1,13 +1,18 @@
 package az.fitnest.order.service.dashboard;
 
 import az.fitnest.order.dto.dashboard.DashboardHomeGymCountItem;
+import az.fitnest.order.dto.dashboard.DashboardPackageCard.DurationCount;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionListItem;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionPage;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionStartItem;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionSummaryResponse;
 import az.fitnest.order.model.entity.Subscription;
+import az.fitnest.order.model.entity.SubscriptionFreeze;
 import az.fitnest.order.model.entity.SubscriptionPackage;
+import az.fitnest.order.model.enums.FreezeStatus;
+import az.fitnest.order.repository.SubscriptionDailyCountRepository;
+import az.fitnest.order.repository.SubscriptionFreezeRepository;
 import az.fitnest.order.repository.SubscriptionHomeGymRepository;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
 import az.fitnest.order.repository.SubscriptionRepository;
@@ -15,69 +20,147 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 
 @Service
 @RequiredArgsConstructor
 public class DashboardSubscriptionService {
 
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
+    /** Microseconds, as PostgreSQL stores them; nanoseconds would round up to the next day. */
+    private static final LocalTime END_OF_DAY = LocalTime.MAX.truncatedTo(ChronoUnit.MICROS);
     private static final List<String> ENDED_STATUSES = List.of("FINISHED", "CANCELLED", "EXPIRED");
 
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionPackageRepository subscriptionPackageRepository;
     private final SubscriptionHomeGymRepository subscriptionHomeGymRepository;
+    private final SubscriptionFreezeRepository subscriptionFreezeRepository;
+    private final SubscriptionDailyCountRepository dailyCountRepository;
 
+    @Transactional(readOnly = true)
     public DashboardSubscriptionSummaryResponse getSummary(LocalDate dateFrom, LocalDate dateTo) {
         LocalDate[] range = resolveRange(dateFrom, dateTo);
-        LocalDateTime start = range[0].atStartOfDay();
-        LocalDateTime end = range[1].atTime(LocalTime.of(23, 59, 59));
-
+        LocalDate from = range[0];
+        LocalDate to = range[1];
+        LocalDate before = from.minusDays(1);
+        LocalDate prevFrom = from.minusDays(ChronoUnit.DAYS.between(from, to) + 1);
+        LocalDateTime start = prevFrom.atStartOfDay();
+        LocalDateTime end = to.atTime(END_OF_DAY);
         LocalDateTime now = LocalDateTime.now(BAKU);
-        LocalDateTime last7Start = now.minusDays(7);
 
-        long active = subscriptionRepository.countByStatus("ACTIVE");
-        long frozen = subscriptionRepository.countByStatus("FROZEN");
-        long ended = subscriptionRepository.countByStatusInAndEndAtBetween(ENDED_STATUSES, start, end);
-        long renewed = subscriptionRepository.countByIsUpgradedAndStartAtBetween(true, start, end);
-        long last7Days = subscriptionRepository.countByStartAtBetween(last7Start, now);
+        DailySeries started = DailySeries.of(subscriptionRepository.countStartsByDay(start, end));
+        DailySeries ended = DailySeries.of(subscriptionRepository.countEndsByDay(ENDED_STATUSES, start, end));
+        DailySeries renewed = DailySeries.of(subscriptionRepository.countRenewalsByDay(start, end));
+        long startedNow = started.count(from, to);
+        long startedPrev = started.count(prevFrom, before);
 
-        long days = Math.max(1, java.time.temporal.ChronoUnit.DAYS.between(range[0], range[1]) + 1);
-        long startedNow = subscriptionRepository.countByStartAtBetween(start, end);
-        LocalDateTime prevStart = range[0].minusDays(days).atStartOfDay();
-        LocalDateTime prevEnd = range[0].minusDays(1).atTime(LocalTime.of(23, 59, 59));
-        long startedPrev = subscriptionRepository.countByStartAtBetween(prevStart, prevEnd);
+        Map<Long, long[]> counts = countByPackage();
+        long active = counts.values().stream().mapToLong(c -> c[0]).sum();
+        long frozen = counts.values().stream().mapToLong(c -> c[1]).sum();
+        ActiveHistory history = activeHistory(before, to);
 
-        Double deltaPct = null;
-        if (startedPrev > 0) {
-            deltaPct = ((startedNow - startedPrev) * 100.0) / startedPrev;
+        List<SubscriptionFreeze> freezes = subscriptionFreezeRepository.findOverlapping(
+                before.atStartOfDay(), end, FreezeStatus.ACTIVE);
+        List<Double> frozenSparkline = new ArrayList<>();
+        for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+            frozenSparkline.add((double) frozenAtEndOf(day, freezes));
         }
-
-        List<Double> sparkline = denseSeries(range[0], range[1],
-                subscriptionRepository.countStartsByDay(start, end));
 
         return new DashboardSubscriptionSummaryResponse(
                 active,
                 frozen,
-                ended,
-                renewed,
-                last7Days,
-                deltaPct,
+                ended.count(from, to),
+                renewed.count(from, to),
+                subscriptionRepository.countByStartAtBetween(now.minusDays(7), now),
+                startedPrev > 0 ? (startedNow - startedPrev) * 100.0 / startedPrev : null,
                 startedNow >= startedPrev,
-                sparkline,
-                buildPackageCards(now),
-                range[0].toString(),
-                range[1].toString()
+                started.between(from, to),
+                history.deltaFrom(before, active),
+                history.series(from, to),
+                frozen - frozenAtEndOf(before, freezes),
+                frozenSparkline,
+                ended.count(from, to) - ended.count(prevFrom, before),
+                ended.between(from, to),
+                renewed.count(from, to) - renewed.count(prevFrom, before),
+                renewed.between(from, to),
+                buildPackageCards(now, counts, active, history, before),
+                from.toString(),
+                to.toString()
         );
+    }
+
+    private static long frozenAtEndOf(LocalDate day, List<SubscriptionFreeze> freezes) {
+        LocalDateTime moment = day.atTime(END_OF_DAY);
+        return freezes.stream()
+                .filter(f -> !f.getStartAt().isAfter(moment))
+                .filter(f -> f.isActive()
+                        || (f.getActualEndAt() != null ? f.getActualEndAt() : f.getPlanEndAt()).isAfter(moment))
+                .count();
+    }
+
+    /** Recorded ACTIVE counts per day and plan. */
+    private record ActiveHistory(NavigableMap<LocalDate, Map<Long, Long>> byDay) {
+
+        Long deltaFrom(LocalDate day, long current) {
+            Map<Long, Long> recorded = byDay.get(day);
+            return recorded == null ? null : current - total(recorded);
+        }
+
+        Long deltaFrom(LocalDate day, Long packageId, long current) {
+            Map<Long, Long> recorded = byDay.get(day);
+            return recorded == null ? null : current - recorded.getOrDefault(packageId, 0L);
+        }
+
+        /** A day that was not recorded repeats the one before it. */
+        List<Double> series(LocalDate from, LocalDate to) {
+            List<Double> series = new ArrayList<>();
+            for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+                Map.Entry<LocalDate, Map<Long, Long>> entry = byDay.floorEntry(day);
+                if (entry != null) {
+                    series.add((double) total(entry.getValue()));
+                }
+            }
+            return series;
+        }
+
+        private static long total(Map<Long, Long> counts) {
+            return counts.values().stream().mapToLong(Long::longValue).sum();
+        }
+    }
+
+    private ActiveHistory activeHistory(LocalDate from, LocalDate to) {
+        NavigableMap<LocalDate, Map<Long, Long>> byDay = new TreeMap<>();
+        for (SubscriptionDailyCountRepository.DailyCount row : dailyCountRepository.findBetween(from, to)) {
+            Map<Long, Long> plans = byDay.computeIfAbsent(row.day(), d -> new HashMap<>());
+            if ("ACTIVE".equals(row.status())) {
+                plans.put(row.planId(), row.count());
+            }
+        }
+        return new ActiveHistory(byDay);
+    }
+
+    /** {active, frozen} per plan. */
+    private Map<Long, long[]> countByPackage() {
+        Map<Long, long[]> counts = new HashMap<>();
+        for (Object[] row : subscriptionRepository.countGroupedByPackageAndStatus(List.of("ACTIVE", "FROZEN"))) {
+            long[] pair = counts.computeIfAbsent((Long) row[0], id -> new long[2]);
+            pair["ACTIVE".equals(row[1]) ? 0 : 1] = ((Number) row[2]).longValue();
+        }
+        return counts;
     }
 
     public List<DashboardHomeGymCountItem> homeGymCounts() {
@@ -167,45 +250,40 @@ public class DashboardSubscriptionService {
                 .toList();
     }
 
-    private List<DashboardPackageCard> buildPackageCards(LocalDateTime now) {
-        List<Object[]> rows = subscriptionRepository.countGroupedByPackageAndStatus(
-                List.of("ACTIVE", "FROZEN"));
-        Map<Long, long[]> counts = new LinkedHashMap<>();
-        long totalActive = 0L;
-        for (Object[] row : rows) {
-            Long packageId = (Long) row[0];
-            String status = (String) row[1];
-            long count = row[2] instanceof Number n ? n.longValue() : 0L;
-            long[] pair = counts.computeIfAbsent(packageId, id -> new long[2]);
-            if ("ACTIVE".equalsIgnoreCase(status)) {
-                pair[0] = count;
-                totalActive += count;
-            } else if ("FROZEN".equalsIgnoreCase(status)) {
-                pair[1] = count;
-            }
-        }
-
+    private List<DashboardPackageCard> buildPackageCards(
+            LocalDateTime now, Map<Long, long[]> counts, long totalActive, ActiveHistory history, LocalDate before) {
         Map<Long, Long> started7 = toLongMap(subscriptionRepository.countStartedByPackageBetween(
                 now.minusDays(7), now));
         Map<Long, Long> ending30 = toLongMap(subscriptionRepository.countEndingByPackageBetween(
                 now, now.plusDays(30)));
-
-        Map<Long, String> names = resolvePackageNames(new ArrayList<>(counts.keySet()));
-        List<DashboardPackageCard> cards = new ArrayList<>();
-        for (Map.Entry<Long, long[]> e : counts.entrySet()) {
-            long active = e.getValue()[0];
-            double share = totalActive > 0 ? (active * 100.0) / totalActive : 0.0;
-            cards.add(new DashboardPackageCard(
-                    e.getKey(),
-                    names.getOrDefault(e.getKey(), "Package " + e.getKey()),
-                    active,
-                    e.getValue()[1],
-                    started7.getOrDefault(e.getKey(), 0L),
-                    ending30.getOrDefault(e.getKey(), 0L),
-                    Math.round(share * 10.0) / 10.0
-            ));
+        Map<Long, List<DurationCount>> durations = new HashMap<>();
+        for (Object[] row : subscriptionRepository.countActiveByPackageAndDuration()) {
+            if (row[1] instanceof Number months) {
+                durations.computeIfAbsent((Long) row[0], id -> new ArrayList<>())
+                        .add(new DurationCount(months.intValue(), ((Number) row[2]).longValue()));
+            }
         }
-        return cards;
+
+        // Plans on sale are always shown; a retired one only while somebody still has it.
+        return subscriptionPackageRepository.findAllOrdered().stream()
+                .filter(pkg -> Boolean.TRUE.equals(pkg.getIsActive()) || counts.containsKey(pkg.getId()))
+                .map(pkg -> {
+                    Long id = pkg.getId();
+                    long[] count = counts.getOrDefault(id, new long[2]);
+                    double share = totalActive > 0 ? count[0] * 100.0 / totalActive : 0.0;
+                    return new DashboardPackageCard(
+                            id,
+                            pkg.getName(),
+                            count[0],
+                            count[1],
+                            started7.getOrDefault(id, 0L),
+                            ending30.getOrDefault(id, 0L),
+                            Math.round(share * 10.0) / 10.0,
+                            history.deltaFrom(before, id, count[0]),
+                            durations.getOrDefault(id, List.of()).stream()
+                                    .sorted(Comparator.comparingInt(DurationCount::months)).toList());
+                })
+                .toList();
     }
 
     private static Map<Long, Long> toLongMap(List<Object[]> rows) {
@@ -251,35 +329,6 @@ public class DashboardSubscriptionService {
             throw new IllegalArgumentException("status must be ACTIVE or FROZEN");
         }
         return upper;
-    }
-
-    private static List<Double> denseSeries(LocalDate from, LocalDate to, List<Object[]> raw) {
-        Map<LocalDate, Double> byDay = new HashMap<>();
-        for (Object[] row : raw) {
-            LocalDate day = toLocalDate(row[0]);
-            double value = row[1] instanceof Number n ? n.doubleValue() : 0.0;
-            if (day != null) {
-                byDay.put(day, value);
-            }
-        }
-        List<Double> series = new ArrayList<>();
-        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            series.add(byDay.getOrDefault(d, 0.0));
-        }
-        return series;
-    }
-
-    private static LocalDate toLocalDate(Object value) {
-        if (value instanceof LocalDate d) {
-            return d;
-        }
-        if (value instanceof java.sql.Date d) {
-            return d.toLocalDate();
-        }
-        if (value instanceof LocalDateTime dt) {
-            return dt.toLocalDate();
-        }
-        return null;
     }
 
     private static LocalDate[] resolveRange(LocalDate dateFrom, LocalDate dateTo) {
