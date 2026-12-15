@@ -71,6 +71,34 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
             @org.springframework.data.repository.query.Param("start") LocalDateTime start,
             @org.springframework.data.repository.query.Param("end") LocalDateTime end);
 
+    /** Dashboard: ended subscriptions per day of their end date. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT CAST(s.endAt AS LocalDate), COUNT(s) FROM Subscription s " +
+            "WHERE s.status IN :statuses AND s.endAt BETWEEN :start AND :end " +
+            "GROUP BY CAST(s.endAt AS LocalDate)")
+    List<Object[]> countEndsByDay(
+            @org.springframework.data.repository.query.Param("statuses") List<String> statuses,
+            @org.springframework.data.repository.query.Param("start") LocalDateTime start,
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end);
+
+    /** Dashboard: purchases per day by users who already had an earlier subscription. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT CAST(s.startAt AS LocalDate), COUNT(s) FROM Subscription s " +
+            "WHERE s.startAt BETWEEN :start AND :end " +
+            "AND EXISTS (SELECT 1 FROM Subscription p WHERE p.userId = s.userId AND p.startAt < s.startAt) " +
+            "GROUP BY CAST(s.startAt AS LocalDate)")
+    List<Object[]> countRenewalsByDay(
+            @org.springframework.data.repository.query.Param("start") LocalDateTime start,
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end);
+
+    /** Dashboard: active subscriptions per plan and bought duration in months. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT s.packageId, COALESCE(s.paidDurationMonths, o.durationMonths), COUNT(s) " +
+            "FROM Subscription s LEFT JOIN PackageOption o ON o.id = s.optionId " +
+            "WHERE s.status = 'ACTIVE' " +
+            "GROUP BY s.packageId, COALESCE(s.paidDurationMonths, o.durationMonths)")
+    List<Object[]> countActiveByPackageAndDuration();
+
     org.springframework.data.domain.Page<Subscription> findByStatus(String status, org.springframework.data.domain.Pageable pageable);
 
     org.springframework.data.domain.Page<Subscription> findByStatusAndPackageId(
