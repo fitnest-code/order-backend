@@ -85,7 +85,7 @@ class UserSubscriptionServiceFreezeAllowanceTest {
     @InjectMocks private UserSubscriptionService service;
 
     @Test
-    void bnplRefundCancelsOnlyTheLiveSubscriptionOfThatOrder() {
+    void bnplRefundCancelsTheSubscriptionOfThatOrderOnce() {
         Subscription live = subscription(101L, 201L, 301L, "FROZEN");
         Subscription finished = subscription(102L, 201L, 301L, "FINISHED");
         when(subscriptionRepository.findIdsByPurchasePayment("ABB_BNPL", "2830")).thenReturn(List.of(101L, 102L));
@@ -97,7 +97,7 @@ class UserSubscriptionServiceFreezeAllowanceTest {
         service.cancelForRefundedPurchase("ABB_BNPL", "2830");
 
         assertEquals("CANCELLED", live.getStatus());
-        assertEquals("FINISHED", finished.getStatus());
+        assertEquals("CANCELLED", finished.getStatus());
         verify(subscriptionEventPublisher).publishSubscriptionEvent(live.getUserId(), "CANCELLED", 101L);
     }
 

@@ -971,7 +971,8 @@ public class UserSubscriptionService {
             // Runs in its own transaction and locks the row, so it must come before our lock.
             freezeFinalizeService.terminateActive(id, "PAYMENT_REFUND_CANCEL");
             Subscription sub = subscriptionRepository.findByIdForUpdate(id).orElse(null);
-            if (sub == null || !List.of("ACTIVE", "FROZEN", "PENDING").contains(sub.getStatus())) {
+            // FINISHED is cancelled too: restoring a reserved visit would make it ACTIVE again.
+            if (sub == null || List.of("CANCELLED", "EXPIRED").contains(sub.getStatus())) {
                 continue;
             }
             revokeCampaignBonusForRefund(id, null);
