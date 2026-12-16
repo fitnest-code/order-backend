@@ -59,6 +59,7 @@ public interface SubscriptionHomeGymRepository extends JpaRepository<Subscriptio
 
     /** Dashboard: active home-gym selections grouped by gym. */
     @Query("SELECT h.gymId, COUNT(DISTINCT h.userId) FROM SubscriptionHomeGym h " +
-            "WHERE h.status = az.fitnest.order.model.enums.HomeGymStatus.ACTIVE GROUP BY h.gymId")
-    List<Object[]> countActiveHomeGymUsersByGym();
+            "WHERE h.status = az.fitnest.order.model.enums.HomeGymStatus.ACTIVE AND h.userId NOT IN :excluded " +
+            "GROUP BY h.gymId")
+    List<Object[]> countActiveHomeGymUsersByGym(@Param("excluded") List<Long> excluded);
 }

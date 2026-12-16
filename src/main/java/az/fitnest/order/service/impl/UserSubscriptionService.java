@@ -1084,7 +1084,10 @@ public class UserSubscriptionService {
             LocalDateTime now = LocalDateTime.now();
             switch (status.toUpperCase()) {
                 case "ACTIVE":
+                    // Same rule as the dashboard: the hourly expiry job may not have run yet.
                     whereClauses.add("s.status = 'ACTIVE'");
+                    whereClauses.add("s.startAt <= :now AND (s.endAt IS NULL OR s.endAt > :now)");
+                    parameters.put("now", now);
                     break;
                 case "FROZEN":
                     whereClauses.add("s.status = 'FROZEN'");

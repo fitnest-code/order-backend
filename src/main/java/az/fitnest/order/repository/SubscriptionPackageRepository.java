@@ -48,4 +48,7 @@ public interface SubscriptionPackageRepository extends JpaRepository<Subscriptio
             "  WHEN 'platinum' THEN 4 " +
             "  ELSE 5 END")
     List<SubscriptionPackage> findAllOrdered();
+
+    @org.springframework.data.jpa.repository.Query("SELECT o FROM PackageOption o JOIN FETCH o.subscriptionPackage")
+    List<az.fitnest.order.model.entity.PackageOption> findAllOptions();
 }

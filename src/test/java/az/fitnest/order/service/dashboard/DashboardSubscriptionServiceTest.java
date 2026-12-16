@@ -3,6 +3,7 @@ package az.fitnest.order.service.dashboard;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard.DurationCount;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionSummaryResponse;
+import az.fitnest.order.model.entity.Subscription;
 import az.fitnest.order.model.entity.SubscriptionFreeze;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.enums.FreezeStatus;
@@ -20,13 +21,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -35,6 +39,7 @@ class DashboardSubscriptionServiceTest {
     /** Five days, so the period before is 5-9 November. */
     private static final LocalDate FROM = LocalDate.of(2026, 11, 10);
     private static final LocalDate TO = LocalDate.of(2026, 11, 14);
+    private static final long TEAM_MEMBER = 99;
 
     @Mock
     private SubscriptionRepository subscriptionRepository;
@@ -53,15 +58,15 @@ class DashboardSubscriptionServiceTest {
     @Test
     void comparesEachPeriodWithTheOneBeforeIt() {
         when(subscriptionRepository.countStartsByDay(LocalDate.of(2026, 11, 5).atStartOfDay(),
-                LocalDateTime.of(2026, 11, 14, 23, 59, 59, 999_999_000)))
+                LocalDateTime.of(2026, 11, 14, 23, 59, 59, 999_999_000), List.of(TEAM_MEMBER)))
                 .thenReturn(List.<Object[]>of(day(9, 2), day(10, 1), day(14, 2)));
-        when(subscriptionRepository.countEndsByDay(anyList(), any(), any()))
+        when(subscriptionRepository.countEndsByDay(anyList(), any(), any(), any()))
                 .thenReturn(List.<Object[]>of(day(5, 4), day(12, 3)));
-        when(subscriptionRepository.countRenewalsByDay(any(), any()))
+        when(subscriptionRepository.countRenewalsByDay(any(), any(), any()))
                 .thenReturn(List.<Object[]>of(day(14, 1)));
-        when(subscriptionRepository.countByStartAtBetween(any(), any())).thenReturn(4L);
+        when(subscriptionRepository.countStartedBetween(any(), any(), any())).thenReturn(4L);
 
-        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO);
+        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO, Set.of(TEAM_MEMBER));
 
         assertEquals(List.of(1.0, 0.0, 0.0, 0.0, 2.0), res.sparkline());
         assertEquals(50.0, res.activeDeltaPct());
@@ -78,49 +83,64 @@ class DashboardSubscriptionServiceTest {
 
     @Test
     void buildsActiveHistoryAndPlanCards() {
-        when(subscriptionRepository.countGroupedByPackageAndStatus(List.of("ACTIVE", "FROZEN")))
-                .thenReturn(List.of(new Object[]{1L, "ACTIVE", 6L}, new Object[]{1L, "FROZEN", 1L},
-                        new Object[]{4L, "ACTIVE", 2L}));
-        when(subscriptionRepository.countActiveByPackageAndDuration())
-                .thenReturn(List.of(new Object[]{1L, 12, 1L}, new Object[]{1L, 1, 5L}, new Object[]{4L, 3, 2L}));
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Baku"));
+        when(subscriptionRepository.findCurrentOrderByStartAt(any())).thenReturn(List.of(
+                subscription(1, 4L, 3, now.minusDays(90), now.plusDays(10)),
+                subscription(1, 1L, 1, now.minusDays(9), now.plusDays(21)),
+                subscription(2, 1L, 12, now.minusDays(2), now.plusDays(360)),
+                subscription(3, 4L, 3, now.minusDays(60), now.plusDays(31)),
+                subscription(TEAM_MEMBER, 1L, 1, now.minusDays(1), now.plusDays(29))));
+        when(subscriptionRepository.countByStatusPerPackage(eq("ACTIVE"), any()))
+                .thenReturn(List.of(new Object[]{1L, 3L}, new Object[]{4L, 2L}));
+        when(subscriptionRepository.countByStatusPerPackage("FROZEN", List.of(TEAM_MEMBER)))
+                .thenReturn(List.<Object[]>of(new Object[]{1L, 1L}));
         when(subscriptionPackageRepository.findAllOrdered()).thenReturn(List.of(
                 plan(1L, "Bronze", true), plan(2L, "Silver", true), plan(4L, "Old", false), plan(5L, "Unused", false)));
         when(dailyCountRepository.findBetween(LocalDate.of(2026, 11, 9), TO)).thenReturn(List.of(
-                new DailyCount(LocalDate.of(2026, 11, 9), 1L, "ACTIVE", 5),
+                new DailyCount(LocalDate.of(2026, 11, 9), 1L, "ACTIVE", 2),
                 new DailyCount(LocalDate.of(2026, 11, 9), 1L, "FROZEN", 9),
-                new DailyCount(LocalDate.of(2026, 11, 11), 1L, "ACTIVE", 6),
-                new DailyCount(LocalDate.of(2026, 11, 11), 4L, "ACTIVE", 1),
-                new DailyCount(LocalDate.of(2026, 11, 14), 1L, "ACTIVE", 6),
+                new DailyCount(LocalDate.of(2026, 11, 11), 1L, "ACTIVE", 3),
+                new DailyCount(LocalDate.of(2026, 11, 14), 1L, "ACTIVE", 3),
                 new DailyCount(LocalDate.of(2026, 11, 14), 4L, "ACTIVE", 2)));
 
-        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO);
+        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO, Set.of(TEAM_MEMBER));
 
-        assertEquals(8L, res.activeCount());
+        // Customer 1 holds two and counts once, with the later one; the team member does not count.
+        assertEquals(3L, res.activeCount());
         assertEquals(1L, res.frozenCount());
-        assertEquals(3L, res.activeDelta());
-        assertEquals(List.of(5.0, 7.0, 7.0, 7.0, 8.0), res.activeSparkline());
+        assertEquals(2L, res.activeDelta());
+        assertEquals(List.of(1.0, 2.0, 2.0, 2.0, 3.0), res.activeSparkline());
         assertEquals(List.of("Bronze", "Silver", "Old"),
                 res.packageCards().stream().map(DashboardPackageCard::packageName).toList());
         DashboardPackageCard bronze = res.packageCards().get(0);
-        assertEquals(75.0, bronze.sharePct());
+        assertEquals(2L, bronze.activeCount());
+        assertEquals(66.7, bronze.sharePct());
         assertEquals(1L, bronze.activeDelta());
-        assertEquals(List.of(new DurationCount(1, 5), new DurationCount(12, 1)), bronze.durations());
+        assertEquals(1L, bronze.last7DaysCount());
+        assertEquals(1L, bronze.endingIn30DaysCount());
+        assertEquals(List.of(new DurationCount(1, 1), new DurationCount(3, 0), new DurationCount(6, 0),
+                new DurationCount(12, 1)), bronze.durations());
         assertEquals(0L, res.packageCards().get(1).activeCount());
-        assertEquals(2L, res.packageCards().get(2).activeDelta());
+        assertEquals(4, res.packageCards().get(1).durations().size());
+        assertEquals(res.activeCount(),
+                res.packageCards().stream().mapToLong(DashboardPackageCard::activeCount).sum());
     }
 
     @Test
     void countsFrozenSubscriptionsAtTheEndOfEachDay() {
-        when(subscriptionRepository.countGroupedByPackageAndStatus(anyList()))
-                .thenReturn(List.<Object[]>of(new Object[]{1L, "FROZEN", 1L}));
+        when(subscriptionRepository.countByStatusPerPackage(eq("FROZEN"), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{1L, 1L}));
+        SubscriptionFreeze teamFreeze = freeze(FreezeStatus.ACTIVE, 1, 30, null);
+        teamFreeze.setUserId(TEAM_MEMBER);
         when(subscriptionFreezeRepository.findOverlapping(any(), any(), any())).thenReturn(List.of(
+                teamFreeze,
                 // Running, past its planned end until the worker closes it: still frozen.
                 freeze(FreezeStatus.ACTIVE, 12, 13, null),
                 // Ended early on the 11th.
                 freeze(FreezeStatus.ENDED_EARLY, 8, 14, 11),
                 freeze(FreezeStatus.COMPLETED, 9, 10, null)));
 
-        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO);
+        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO, Set.of(TEAM_MEMBER));
 
         assertEquals(List.of(1.0, 0.0, 1.0, 1.0, 1.0), res.frozenSparkline());
         assertEquals(-1L, res.frozenDelta());
@@ -128,6 +148,17 @@ class DashboardSubscriptionServiceTest {
 
     private static Object[] day(int dayOfNovember, long count) {
         return new Object[]{LocalDate.of(2026, 11, dayOfNovember), count};
+    }
+
+    private static Subscription subscription(
+            long userId, Long planId, int months, LocalDateTime start, LocalDateTime end) {
+        Subscription subscription = new Subscription();
+        subscription.setUserId(userId);
+        subscription.setPackageId(planId);
+        subscription.setPaidDurationMonths(months);
+        subscription.setStartAt(start);
+        subscription.setEndAt(end);
+        return subscription;
     }
 
     private static SubscriptionPackage plan(Long id, String name, boolean active) {
@@ -140,6 +171,7 @@ class DashboardSubscriptionServiceTest {
 
     private static SubscriptionFreeze freeze(FreezeStatus status, int start, int planEnd, Integer actualEnd) {
         return SubscriptionFreeze.builder()
+                .userId(1L)
                 .status(status)
                 .startAt(LocalDateTime.of(2026, 11, start, 12, 0))
                 .planEndAt(LocalDateTime.of(2026, 11, planEnd, 12, 0))
