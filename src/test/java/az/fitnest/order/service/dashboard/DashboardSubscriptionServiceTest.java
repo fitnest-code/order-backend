@@ -64,7 +64,8 @@ class DashboardSubscriptionServiceTest {
                 .thenReturn(List.<Object[]>of(day(5, 4), day(12, 3)));
         when(subscriptionRepository.countRenewalsByDay(any(), any(), any()))
                 .thenReturn(List.<Object[]>of(day(14, 1)));
-        when(subscriptionRepository.countStartedBetween(any(), any(), any())).thenReturn(4L);
+        when(subscriptionRepository.countStartedPerPackage(any(), any(), any()))
+                .thenReturn(List.of(new Object[]{1L, 1L}, new Object[]{2L, 3L}));
 
         DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO, Set.of(TEAM_MEMBER));
 
@@ -93,6 +94,8 @@ class DashboardSubscriptionServiceTest {
         when(subscriptionRepository.countByStatusPerPackage(eq("ACTIVE"), any()))
                 .thenReturn(List.of(new Object[]{1L, 3L}, new Object[]{4L, 2L}));
         when(subscriptionRepository.countByStatusPerPackage("FROZEN", List.of(TEAM_MEMBER)))
+                .thenReturn(List.<Object[]>of(new Object[]{1L, 1L}));
+        when(subscriptionRepository.countStartedPerPackage(any(), any(), eq(List.of(TEAM_MEMBER))))
                 .thenReturn(List.<Object[]>of(new Object[]{1L, 1L}));
         when(subscriptionPackageRepository.findAllOrdered()).thenReturn(List.of(
                 plan(1L, "Bronze", true), plan(2L, "Silver", true), plan(4L, "Old", false), plan(5L, "Unused", false)));
