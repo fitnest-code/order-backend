@@ -40,71 +40,62 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     long countByIsUpgradedAndStartAtBetween(Boolean isUpgraded, LocalDateTime start, LocalDateTime end);
     long countByStartAtBetween(LocalDateTime start, LocalDateTime end);
 
-    /** Dashboard package cards: count per packageId + status. */
-    @org.springframework.data.jpa.repository.Query(
-            "SELECT s.packageId, s.status, COUNT(s) FROM Subscription s " +
-            "WHERE s.status IN :statuses GROUP BY s.packageId, s.status")
-    List<Object[]> countGroupedByPackageAndStatus(
-            @org.springframework.data.repository.query.Param("statuses") List<String> statuses);
-
+    /** Dashboard: subscriptions with this status per plan. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT s.packageId, COUNT(s) FROM Subscription s " +
-            "WHERE s.status = 'ACTIVE' AND s.startAt BETWEEN :start AND :end GROUP BY s.packageId")
-    List<Object[]> countStartedByPackageBetween(
-            @org.springframework.data.repository.query.Param("start") LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") LocalDateTime end);
+            "WHERE s.status = :status AND s.userId NOT IN :excluded GROUP BY s.packageId")
+    List<Object[]> countByStatusPerPackage(
+            @org.springframework.data.repository.query.Param("status") String status,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
+
+    /** Dashboard: valid at this moment, oldest first. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT s FROM Subscription s WHERE s.status = 'ACTIVE' " +
+            "AND s.startAt <= :now AND (s.endAt IS NULL OR s.endAt > :now) ORDER BY s.startAt, s.subscriptionId")
+    List<Subscription> findCurrentOrderByStartAt(@org.springframework.data.repository.query.Param("now") LocalDateTime now);
 
     @org.springframework.data.jpa.repository.Query(
-            "SELECT s.packageId, COUNT(s) FROM Subscription s " +
-            "WHERE s.status = 'ACTIVE' AND s.endAt BETWEEN :start AND :end GROUP BY s.packageId")
-    List<Object[]> countEndingByPackageBetween(
+            "SELECT COUNT(s) FROM Subscription s " +
+            "WHERE s.startAt BETWEEN :start AND :end AND s.userId NOT IN :excluded")
+    long countStartedBetween(
             @org.springframework.data.repository.query.Param("start") LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") LocalDateTime end);
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
+
+    List<Subscription> findByUserIdIn(List<Long> userIds);
 
     /** Dashboard sparkline: new subscription starts per day. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT CAST(s.startAt AS LocalDate), COUNT(s) FROM Subscription s " +
-            "WHERE s.startAt BETWEEN :start AND :end " +
+            "WHERE s.startAt BETWEEN :start AND :end AND s.userId NOT IN :excluded " +
             "GROUP BY CAST(s.startAt AS LocalDate) " +
             "ORDER BY CAST(s.startAt AS LocalDate)")
     List<Object[]> countStartsByDay(
             @org.springframework.data.repository.query.Param("start") LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") LocalDateTime end);
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
 
     /** Dashboard: ended subscriptions per day of their end date. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT CAST(s.endAt AS LocalDate), COUNT(s) FROM Subscription s " +
-            "WHERE s.status IN :statuses AND s.endAt BETWEEN :start AND :end " +
+            "WHERE s.status IN :statuses AND s.endAt BETWEEN :start AND :end AND s.userId NOT IN :excluded " +
             "GROUP BY CAST(s.endAt AS LocalDate)")
     List<Object[]> countEndsByDay(
             @org.springframework.data.repository.query.Param("statuses") List<String> statuses,
             @org.springframework.data.repository.query.Param("start") LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") LocalDateTime end);
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
 
     /** Dashboard: purchases per day by users who already had an earlier subscription. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT CAST(s.startAt AS LocalDate), COUNT(s) FROM Subscription s " +
-            "WHERE s.startAt BETWEEN :start AND :end " +
+            "WHERE s.startAt BETWEEN :start AND :end AND s.userId NOT IN :excluded " +
             "AND EXISTS (SELECT 1 FROM Subscription p WHERE p.userId = s.userId AND p.startAt < s.startAt) " +
             "GROUP BY CAST(s.startAt AS LocalDate)")
     List<Object[]> countRenewalsByDay(
             @org.springframework.data.repository.query.Param("start") LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") LocalDateTime end);
-
-    /** Dashboard: active subscriptions per plan and bought duration in months. */
-    @org.springframework.data.jpa.repository.Query(
-            "SELECT s.packageId, COALESCE(s.paidDurationMonths, o.durationMonths), COUNT(s) " +
-            "FROM Subscription s LEFT JOIN PackageOption o ON o.id = s.optionId " +
-            "WHERE s.status = 'ACTIVE' " +
-            "GROUP BY s.packageId, COALESCE(s.paidDurationMonths, o.durationMonths)")
-    List<Object[]> countActiveByPackageAndDuration();
-
-    org.springframework.data.domain.Page<Subscription> findByStatus(String status, org.springframework.data.domain.Pageable pageable);
-
-    org.springframework.data.domain.Page<Subscription> findByStatusAndPackageId(
-            String status, Long packageId, org.springframework.data.domain.Pageable pageable);
-
-    List<Subscription> findByStatusAndPackageId(String status, Long packageId);
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
 
     @org.springframework.data.jpa.repository.Query(
             "SELECT s FROM Subscription s WHERE s.userId IN :userIds AND s.status IN :statuses " +

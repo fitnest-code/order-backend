@@ -3,10 +3,11 @@ package az.fitnest.order.service.dashboard;
 import az.fitnest.order.dto.dashboard.DashboardHomeGymCountItem;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard.DurationCount;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard;
-import az.fitnest.order.dto.dashboard.DashboardSubscriptionListItem;
-import az.fitnest.order.dto.dashboard.DashboardSubscriptionPage;
+import az.fitnest.order.dto.dashboard.DashboardPlanOption;
+import az.fitnest.order.dto.dashboard.DashboardSubscriptionRecord;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionStartItem;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionSummaryResponse;
+import az.fitnest.order.model.entity.PackageOption;
 import az.fitnest.order.model.entity.Subscription;
 import az.fitnest.order.model.entity.SubscriptionFreeze;
 import az.fitnest.order.model.entity.SubscriptionPackage;
@@ -17,8 +18,6 @@ import az.fitnest.order.repository.SubscriptionHomeGymRepository;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
 import az.fitnest.order.repository.SubscriptionRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,13 +27,14 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -52,7 +52,8 @@ public class DashboardSubscriptionService {
     private final SubscriptionDailyCountRepository dailyCountRepository;
 
     @Transactional(readOnly = true)
-    public DashboardSubscriptionSummaryResponse getSummary(LocalDate dateFrom, LocalDate dateTo) {
+    public DashboardSubscriptionSummaryResponse getSummary(
+            LocalDate dateFrom, LocalDate dateTo, Set<Long> excludedUserIds) {
         LocalDate[] range = resolveRange(dateFrom, dateTo);
         LocalDate from = range[0];
         LocalDate to = range[1];
@@ -61,20 +62,26 @@ public class DashboardSubscriptionService {
         LocalDateTime start = prevFrom.atStartOfDay();
         LocalDateTime end = to.atTime(END_OF_DAY);
         LocalDateTime now = LocalDateTime.now(BAKU);
+        List<Long> excluded = orNobody(excludedUserIds);
 
-        DailySeries started = DailySeries.of(subscriptionRepository.countStartsByDay(start, end));
-        DailySeries ended = DailySeries.of(subscriptionRepository.countEndsByDay(ENDED_STATUSES, start, end));
-        DailySeries renewed = DailySeries.of(subscriptionRepository.countRenewalsByDay(start, end));
+        DailySeries started = DailySeries.of(subscriptionRepository.countStartsByDay(start, end, excluded));
+        DailySeries ended = DailySeries.of(subscriptionRepository.countEndsByDay(ENDED_STATUSES, start, end, excluded));
+        DailySeries renewed = DailySeries.of(subscriptionRepository.countRenewalsByDay(start, end, excluded));
         long startedNow = started.count(from, to);
         long startedPrev = started.count(prevFrom, before);
 
-        Map<Long, long[]> counts = countByPackage();
-        long active = counts.values().stream().mapToLong(c -> c[0]).sum();
-        long frozen = counts.values().stream().mapToLong(c -> c[1]).sum();
-        ActiveHistory history = activeHistory(before, to);
+        List<Subscription> current = currentSubscriptions(now, excludedUserIds);
+        Map<Long, Long> activeByPlan = countByPlan(current);
+        Map<Long, Long> frozenByPlan = toLongMap(
+                subscriptionRepository.countByStatusPerPackage("FROZEN", excluded));
+        long active = current.size();
+        long frozen = frozenByPlan.values().stream().mapToLong(Long::longValue).sum();
+        ActiveHistory history = activeHistory(before, to, activeByPlan);
 
         List<SubscriptionFreeze> freezes = subscriptionFreezeRepository.findOverlapping(
-                before.atStartOfDay(), end, FreezeStatus.ACTIVE);
+                before.atStartOfDay(), end, FreezeStatus.ACTIVE).stream()
+                .filter(freeze -> !excludedUserIds.contains(freeze.getUserId()))
+                .toList();
         List<Double> frozenSparkline = new ArrayList<>();
         for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
             frozenSparkline.add((double) frozenAtEndOf(day, freezes));
@@ -85,7 +92,7 @@ public class DashboardSubscriptionService {
                 frozen,
                 ended.count(from, to),
                 renewed.count(from, to),
-                subscriptionRepository.countByStartAtBetween(now.minusDays(7), now),
+                subscriptionRepository.countStartedBetween(now.minusDays(7), now, excluded),
                 startedPrev > 0 ? (startedNow - startedPrev) * 100.0 / startedPrev : null,
                 startedNow >= startedPrev,
                 started.between(from, to),
@@ -97,7 +104,7 @@ public class DashboardSubscriptionService {
                 ended.between(from, to),
                 renewed.count(from, to) - renewed.count(prevFrom, before),
                 renewed.between(from, to),
-                buildPackageCards(now, counts, active, history, before),
+                buildPackageCards(now, current, activeByPlan, frozenByPlan, history, before),
                 from.toString(),
                 to.toString()
         );
@@ -142,85 +149,102 @@ public class DashboardSubscriptionService {
         }
     }
 
-    private ActiveHistory activeHistory(LocalDate from, LocalDate to) {
+    /**
+     * The recorded counts cover every account, so what is not counted today (the team's own subscriptions)
+     * is taken off each past day as well.
+     */
+    private ActiveHistory activeHistory(LocalDate from, LocalDate to, Map<Long, Long> activeByPlan) {
+        Map<Long, Long> everybody = toLongMap(
+                subscriptionRepository.countByStatusPerPackage("ACTIVE", orNobody(Set.of())));
         NavigableMap<LocalDate, Map<Long, Long>> byDay = new TreeMap<>();
         for (SubscriptionDailyCountRepository.DailyCount row : dailyCountRepository.findBetween(from, to)) {
             Map<Long, Long> plans = byDay.computeIfAbsent(row.day(), d -> new HashMap<>());
             if ("ACTIVE".equals(row.status())) {
-                plans.put(row.planId(), row.count());
+                long notCounted = everybody.getOrDefault(row.planId(), 0L)
+                        - activeByPlan.getOrDefault(row.planId(), 0L);
+                plans.put(row.planId(), Math.max(0, row.count() - notCounted));
             }
         }
         return new ActiveHistory(byDay);
     }
 
-    /** {active, frozen} per plan. */
-    private Map<Long, long[]> countByPackage() {
-        Map<Long, long[]> counts = new HashMap<>();
-        for (Object[] row : subscriptionRepository.countGroupedByPackageAndStatus(List.of("ACTIVE", "FROZEN"))) {
-            long[] pair = counts.computeIfAbsent((Long) row[0], id -> new long[2]);
-            pair["ACTIVE".equals(row[1]) ? 0 : 1] = ((Number) row[2]).longValue();
+    /**
+     * The one definition of "active": ACTIVE, started and not over. A customer holding two counts once, with
+     * the later one, so this number equals the active customers of the customers module.
+     * shortcut: kept in memory, move the grouping to SQL when there are tens of thousands of them.
+     */
+    private List<Subscription> currentSubscriptions(LocalDateTime now, Set<Long> excludedUserIds) {
+        Map<Long, Subscription> byUser = new LinkedHashMap<>();
+        for (Subscription subscription : subscriptionRepository.findCurrentOrderByStartAt(now)) {
+            if (!excludedUserIds.contains(subscription.getUserId())) {
+                byUser.put(subscription.getUserId(), subscription);
+            }
         }
-        return counts;
+        return List.copyOf(byUser.values());
     }
 
-    public List<DashboardHomeGymCountItem> homeGymCounts() {
+    private static Map<Long, Long> countByPlan(List<Subscription> subscriptions) {
+        return subscriptions.stream()
+                .collect(Collectors.groupingBy(Subscription::getPackageId, Collectors.counting()));
+    }
+
+    /** For NOT IN, which must not get an empty list. */
+    private static List<Long> orNobody(Set<Long> userIds) {
+        return userIds.isEmpty() ? List.of(-1L) : List.copyOf(userIds);
+    }
+
+    /** What every customer has right now. */
+    @Transactional(readOnly = true)
+    public List<DashboardSubscriptionRecord> activeRecords(Set<Long> excludedUserIds) {
+        return toRecords(currentSubscriptions(LocalDateTime.now(BAKU), excludedUserIds));
+    }
+
+    /** Everything these customers ever had. */
+    @Transactional(readOnly = true)
+    public List<DashboardSubscriptionRecord> recordsOf(List<Long> userIds) {
+        return userIds.isEmpty() ? List.of() : toRecords(subscriptionRepository.findByUserIdIn(userIds));
+    }
+
+    private List<DashboardSubscriptionRecord> toRecords(List<Subscription> subscriptions) {
+        Map<Long, String> plans = subscriptionPackageRepository.findAll().stream()
+                .collect(Collectors.toMap(SubscriptionPackage::getId, SubscriptionPackage::getName));
+        Map<Long, Integer> optionMonths = optionMonths();
+        return subscriptions.stream()
+                .map(s -> new DashboardSubscriptionRecord(
+                        s.getSubscriptionId(), s.getUserId(), s.getPackageId(), plans.get(s.getPackageId()),
+                        months(s, optionMonths), s.getStatus(), s.getStartAt(), s.getEndAt(),
+                        s.getPaymentMethod(), s.getPurchasePaymentProvider(), s.getPurchasePaymentOrderId()))
+                .toList();
+    }
+
+    /** Names and months behind the ids that a payment keeps. */
+    @Transactional(readOnly = true)
+    public List<DashboardPlanOption> planOptions() {
+        return subscriptionPackageRepository.findAllOptions().stream()
+                .map(option -> new DashboardPlanOption(option.getId(), option.getSubscriptionPackage().getId(),
+                        option.getSubscriptionPackage().getName(), option.getDurationMonths()))
+                .toList();
+    }
+
+    private Map<Long, Integer> optionMonths() {
+        return subscriptionPackageRepository.findAllOptions().stream()
+                .filter(option -> option.getDurationMonths() != null)
+                .collect(Collectors.toMap(PackageOption::getId, PackageOption::getDurationMonths));
+    }
+
+    private static Integer months(Subscription subscription, Map<Long, Integer> optionMonths) {
+        return subscription.getPaidDurationMonths() != null
+                ? subscription.getPaidDurationMonths() : optionMonths.get(subscription.getOptionId());
+    }
+
+    public List<DashboardHomeGymCountItem> homeGymCounts(Set<Long> excludedUserIds) {
         List<DashboardHomeGymCountItem> items = new ArrayList<>();
-        for (Object[] row : subscriptionHomeGymRepository.countActiveHomeGymUsersByGym()) {
+        for (Object[] row : subscriptionHomeGymRepository.countActiveHomeGymUsersByGym(orNobody(excludedUserIds))) {
             Long gymId = (Long) row[0];
             long count = row[1] instanceof Number n ? n.longValue() : 0L;
             items.add(new DashboardHomeGymCountItem(gymId, count));
         }
         return items;
-    }
-
-    public DashboardSubscriptionPage list(String status, Long packageId, int page, int size) {
-        String normalized = normalizeStatus(status);
-        int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), 100);
-        PageRequest pageable = PageRequest.of(safePage, safeSize);
-
-        Page<Subscription> result = packageId != null
-                ? subscriptionRepository.findByStatusAndPackageId(normalized, packageId, pageable)
-                : subscriptionRepository.findByStatus(normalized, pageable);
-
-        Map<Long, String> names = resolvePackageNames(
-                result.getContent().stream().map(Subscription::getPackageId).distinct().toList());
-
-        List<DashboardSubscriptionListItem> content = result.getContent().stream()
-                .map(s -> toListItem(s, names))
-                .toList();
-
-        return new DashboardSubscriptionPage(
-                content,
-                result.getNumber(),
-                result.getSize(),
-                result.getTotalElements(),
-                result.getTotalPages()
-        );
-    }
-
-    public String exportCsv(String status, Long packageId) {
-        String normalized = normalizeStatus(status);
-        List<Subscription> rows = packageId != null
-                ? subscriptionRepository.findByStatusAndPackageId(normalized, packageId)
-                : subscriptionRepository.findByStatus(normalized);
-
-        Map<Long, String> names = resolvePackageNames(
-                rows.stream().map(Subscription::getPackageId).distinct().toList());
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("subscriptionId,userId,packageId,packageName,status,startAt,endAt,isUpgraded\n");
-        for (Subscription s : rows) {
-            sb.append(s.getSubscriptionId()).append(',')
-                    .append(s.getUserId()).append(',')
-                    .append(s.getPackageId()).append(',')
-                    .append(csv(names.getOrDefault(s.getPackageId(), ""))).append(',')
-                    .append(csv(s.getStatus())).append(',')
-                    .append(s.getStartAt() != null ? s.getStartAt() : "").append(',')
-                    .append(s.getEndAt() != null ? s.getEndAt() : "").append(',')
-                    .append(Boolean.TRUE.equals(s.getIsUpgraded())).append('\n');
-        }
-        return sb.toString();
     }
 
     /**
@@ -251,39 +275,44 @@ public class DashboardSubscriptionService {
     }
 
     private List<DashboardPackageCard> buildPackageCards(
-            LocalDateTime now, Map<Long, long[]> counts, long totalActive, ActiveHistory history, LocalDate before) {
-        Map<Long, Long> started7 = toLongMap(subscriptionRepository.countStartedByPackageBetween(
-                now.minusDays(7), now));
-        Map<Long, Long> ending30 = toLongMap(subscriptionRepository.countEndingByPackageBetween(
-                now, now.plusDays(30)));
-        Map<Long, List<DurationCount>> durations = new HashMap<>();
-        for (Object[] row : subscriptionRepository.countActiveByPackageAndDuration()) {
-            if (row[1] instanceof Number months) {
-                durations.computeIfAbsent((Long) row[0], id -> new ArrayList<>())
-                        .add(new DurationCount(months.intValue(), ((Number) row[2]).longValue()));
-            }
-        }
+            LocalDateTime now, List<Subscription> current, Map<Long, Long> activeByPlan,
+            Map<Long, Long> frozenByPlan, ActiveHistory history, LocalDate before) {
+        Map<Long, Integer> optionMonths = optionMonths();
+        LocalDateTime weekAgo = now.minusDays(7);
+        LocalDateTime in30Days = now.plusDays(30);
 
         // Plans on sale are always shown; a retired one only while somebody still has it.
         return subscriptionPackageRepository.findAllOrdered().stream()
-                .filter(pkg -> Boolean.TRUE.equals(pkg.getIsActive()) || counts.containsKey(pkg.getId()))
+                .filter(pkg -> Boolean.TRUE.equals(pkg.getIsActive())
+                        || activeByPlan.containsKey(pkg.getId()) || frozenByPlan.containsKey(pkg.getId()))
                 .map(pkg -> {
                     Long id = pkg.getId();
-                    long[] count = counts.getOrDefault(id, new long[2]);
-                    double share = totalActive > 0 ? count[0] * 100.0 / totalActive : 0.0;
+                    List<Subscription> own = current.stream().filter(s -> id.equals(s.getPackageId())).toList();
+                    double share = current.isEmpty() ? 0 : own.size() * 100.0 / current.size();
                     return new DashboardPackageCard(
                             id,
                             pkg.getName(),
-                            count[0],
-                            count[1],
-                            started7.getOrDefault(id, 0L),
-                            ending30.getOrDefault(id, 0L),
+                            own.size(),
+                            frozenByPlan.getOrDefault(id, 0L),
+                            own.stream().filter(s -> !s.getStartAt().isBefore(weekAgo)).count(),
+                            own.stream().filter(s -> s.getEndAt() != null && !s.getEndAt().isAfter(in30Days)).count(),
                             Math.round(share * 10.0) / 10.0,
-                            history.deltaFrom(before, id, count[0]),
-                            durations.getOrDefault(id, List.of()).stream()
-                                    .sorted(Comparator.comparingInt(DurationCount::months)).toList());
+                            history.deltaFrom(before, id, own.size()),
+                            durations(own, optionMonths));
                 })
                 .toList();
+    }
+
+    /** The four lengths on sale are always there, also with nobody on them. */
+    private static List<DurationCount> durations(List<Subscription> subscriptions, Map<Long, Integer> optionMonths) {
+        Map<Integer, Long> counts = new TreeMap<>(Map.of(1, 0L, 3, 0L, 6, 0L, 12, 0L));
+        for (Subscription subscription : subscriptions) {
+            Integer months = months(subscription, optionMonths);
+            if (months != null) {
+                counts.merge(months, 1L, Long::sum);
+            }
+        }
+        return counts.entrySet().stream().map(e -> new DurationCount(e.getKey(), e.getValue())).toList();
     }
 
     private static Map<Long, Long> toLongMap(List<Object[]> rows) {
@@ -296,41 +325,6 @@ public class DashboardSubscriptionService {
         return map;
     }
 
-    private Map<Long, String> resolvePackageNames(List<Long> packageIds) {
-        Map<Long, String> names = new HashMap<>();
-        if (packageIds == null || packageIds.isEmpty()) {
-            return names;
-        }
-        for (SubscriptionPackage pkg : subscriptionPackageRepository.findAllById(packageIds)) {
-            names.put(pkg.getId(), pkg.getName());
-        }
-        return names;
-    }
-
-    private static DashboardSubscriptionListItem toListItem(Subscription s, Map<Long, String> names) {
-        return new DashboardSubscriptionListItem(
-                s.getSubscriptionId(),
-                s.getUserId(),
-                s.getPackageId(),
-                names.getOrDefault(s.getPackageId(), "Package " + s.getPackageId()),
-                s.getStatus(),
-                s.getStartAt() != null ? s.getStartAt().toString() : null,
-                s.getEndAt() != null ? s.getEndAt().toString() : null,
-                s.getIsUpgraded()
-        );
-    }
-
-    private static String normalizeStatus(String status) {
-        if (status == null || status.isBlank()) {
-            return "ACTIVE";
-        }
-        String upper = status.trim().toUpperCase();
-        if (!"ACTIVE".equals(upper) && !"FROZEN".equals(upper)) {
-            throw new IllegalArgumentException("status must be ACTIVE or FROZEN");
-        }
-        return upper;
-    }
-
     private static LocalDate[] resolveRange(LocalDate dateFrom, LocalDate dateTo) {
         LocalDate today = LocalDate.now(BAKU);
         LocalDate to = dateTo != null ? dateTo : today;
@@ -339,15 +333,5 @@ public class DashboardSubscriptionService {
             return new LocalDate[]{to, from};
         }
         return new LocalDate[]{from, to};
-    }
-
-    private static String csv(String value) {
-        if (value == null) {
-            return "";
-        }
-        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
-            return "\"" + value.replace("\"", "\"\"") + "\"";
-        }
-        return value;
     }
 }
