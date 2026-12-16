@@ -100,7 +100,7 @@ public class HomeGymCheckInService {
         long totalVisits = standardVisits + allHomeVisits;
         boolean generalFirst = homeGymLimits.generalLimitFirst();
         // With a home gym the general allowance is monthly (12), even if the plan holds more.
-        int generalLimit = Math.min(limit, config.standardMonthlyLimit());
+        int generalLimit = config.oneMonthOf(limit);
         long standardVisitsUsed = generalFirst
                 ? Math.min(totalVisits, active != null ? generalLimit : limit)
                 : standardVisits + (mode == EntryMode.STANDARD ? allHomeVisits : 0);

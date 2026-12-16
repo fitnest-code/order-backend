@@ -31,6 +31,8 @@ import az.fitnest.order.service.freeze.SubscriptionFreezeService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -83,6 +85,34 @@ class UserSubscriptionServiceFreezeAllowanceTest {
     private az.fitnest.order.config.HomeGymLimits homeGymLimits;
 
     @InjectMocks private UserSubscriptionService service;
+
+    /** SCRUM-292: a visit added by an admin must be usable, so the total has to cover visits made + left. */
+    @ParameterizedTest
+    @CsvSource({
+            // total, left before, visits made, admin sets left -> total, status
+            "144, 137, 7, 138, 145, ACTIVE",
+            "12, 0, 12, 1, 13, ACTIVE",
+            "12, 8, 4, 3, 12, ACTIVE",   // lowered
+            "12, 3, 4, 8, 12, ACTIVE",   // lowered by mistake, then put back
+            "12, 1, 11, 0, 12, FINISHED"
+    })
+    void adminEntryLimitKeepsTheTotalInStepWithVisitsMade(
+            int total, int before, long made, int left, int expectedTotal, String expectedStatus) {
+        Subscription sub = subscription(101L, 201L, 301L, before == 0 ? "FINISHED" : "ACTIVE");
+        sub.setTotalLimit(total);
+        sub.setRemainingLimit(before);
+        when(subscriptionRepository.findAllByUserIdOrderByStartAtDesc(500L)).thenReturn(List.of(sub));
+        when(gymVisitRepository.countUsedByPlan(101L, false)).thenReturn(made);
+        SubscriptionPackage gold = pkg(201L, "Gold", 301L, 1);
+        when(packageRepository.findFullById(201L)).thenReturn(Optional.of(gold));
+        when(packageRepository.findById(201L)).thenReturn(Optional.of(gold));
+
+        service.updateEntryLimit(500L, new az.fitnest.order.dto.UpdateEntryLimitRequest(left, null));
+
+        assertEquals(left, sub.getRemainingLimit());
+        assertEquals(expectedTotal, sub.getTotalLimit());
+        assertEquals(expectedStatus, sub.getStatus());
+    }
 
     @Test
     void monthlyJobResetsMultiMonthAllowanceAndSkipsSingleMonth() {

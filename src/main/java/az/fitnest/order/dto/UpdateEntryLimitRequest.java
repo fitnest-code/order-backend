@@ -12,7 +12,7 @@ public record UpdateEntryLimitRequest(
         @Min(value = 0, message = "error.remaining_limit_negative")
         Integer remainingLimit,
 
-        @Schema(description = "Ümumi giriş limiti (opsional). Verilmədikdə qalan limitə uyğunlaşdırılır.", example = "12")
+        @Schema(description = "Ümumi giriş limiti (opsional). Verilmədikdə edilmiş girişlər + qalan limitdən az olmur.", example = "12")
         @Min(value = 0, message = "error.total_limit_negative")
         Integer totalLimit
 ) {}

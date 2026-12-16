@@ -126,7 +126,7 @@ class HomeGymReadModelTest {
         when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
                 5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(13L);
         Subscription subscription = subscription(EntryMode.HOME_GYM);
-        subscription.setTotalLimit(20);
+        subscription.setTotalLimit(24);
         SubscriptionHomeGym active = activeHomeGym();
 
         stubPeriod();
@@ -206,6 +206,25 @@ class HomeGymReadModelTest {
         assertNull(response.nextHomeEntryAt());
         assertEquals(new HomeGymResponse.StandardVisits(0, 12, 12),
                 response.standardVisits());
+    }
+
+    /** SCRUM-292: second month of a yearly plan with one visit added by an admin. */
+    @Test
+    void withoutHomeGymTheAppGetsThePlanCounterOfTheAdminPanel() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM_PENDING);
+        subscription.setTotalLimit(145);
+        subscription.setRemainingLimit(138);
+
+        stubPeriod();
+        when(homeGymLimits.snapshot()).thenReturn(LIMITS);
+        when(subscriptionRepository.findById(5L)).thenReturn(Optional.of(subscription));
+        when(homeGymRepository.findFirstBySubscriptionIdAndStatusOrderBySelectedAtDesc(
+                5L, HomeGymStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(selectionPolicy.evaluate(5L, PERIOD_START))
+                .thenReturn(new HomeGymSelectionPolicy.SelectionState(true, null, null, 0, 0, Map.of()));
+
+        assertEquals(new HomeGymResponse.StandardVisits(7, 145, 138),
+                service.getHomeGym(9L, 5L).standardVisits());
     }
 
     @Test

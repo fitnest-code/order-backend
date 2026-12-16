@@ -1302,8 +1302,11 @@ public class UserSubscriptionService {
         if (request.totalLimit() != null) {
             newTotal = Math.max(request.totalLimit(), newRemaining);
         } else {
+            // Added visits also raise the total: QR entry and the app compare visits made with the total.
             int currentTotal = sub.getTotalLimit() != null ? sub.getTotalLimit() : 0;
-            newTotal = Math.max(currentTotal, newRemaining);
+            long visitsMade = gymVisitRepository.countUsedByPlan(
+                    sub.getSubscriptionId(), sub.getEntryMode() == az.fitnest.order.model.enums.EntryMode.STANDARD);
+            newTotal = Math.max(currentTotal, (int) visitsMade + newRemaining);
         }
 
         sub.setRemainingLimit(newRemaining);

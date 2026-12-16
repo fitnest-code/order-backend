@@ -165,6 +165,45 @@ class HomeGymCheckInDecisionTest {
         assertEquals("ACTIVE", subscription.getStatus());
     }
 
+    /** SCRUM-292: 12 of 12 used, then an admin added one visit (total 13, left 1). */
+    @Test
+    void visitAddedByAnAdminOpensTheDoorOnce() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM_PENDING);
+        subscription.setTotalLimit(13);
+        subscription.setRemainingLimit(1);
+        givenLockedSubscription(subscription);
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.empty());
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(0L);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.STANDARD)).thenReturn(12L, 13L);
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(13, result.standardVisitsUsed());
+        assertEquals(13, result.standardVisitsLimit());
+        assertEquals(0, subscription.getRemainingLimit());
+        assertEquals(CheckInDecision.VISIT_LIMIT_EXCEEDED, service.checkIn(context(200L, null, null)).decision());
+    }
+
+    @Test
+    void visitAddedByAnAdminAlsoWorksWithAHomeGym() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setTotalLimit(13);
+        subscription.setRemainingLimit(1);
+        givenLockedSubscription(subscription);
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(activeHomeGym()));
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.STANDARD)).thenReturn(12L, 13L);
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(13, result.standardVisitsLimit());
+        assertEquals(CheckInDecision.VISIT_LIMIT_EXCEEDED, service.checkIn(context(200L, null, null)).decision());
+    }
+
     @Test
     void anotherGymIsAllowedUntilTheTwelfthVisitOfThePeriod() {
         Subscription subscription = subscription(EntryMode.HOME_GYM);
