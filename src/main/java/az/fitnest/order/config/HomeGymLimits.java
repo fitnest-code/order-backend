@@ -112,5 +112,13 @@ public class HomeGymLimits {
             return subscriptionTotalLimit != null && subscriptionTotalLimit > 0
                     ? subscriptionTotalLimit : standardMonthlyLimit;
         }
+
+        /**
+         * What one month may show or use (12), even if the plan holds more months.
+         * Less than two months' worth is a one-month plan with visits added by an admin: all of it counts (13).
+         */
+        public int oneMonthOf(int planLimit) {
+            return planLimit < 2 * standardMonthlyLimit ? planLimit : standardMonthlyLimit;
+        }
     }
 }

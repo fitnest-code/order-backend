@@ -305,6 +305,10 @@ public class VisitHistoryService {
         if (mode == EntryMode.HOME_GYM) {
             used = (int) homeVisits;
             limit = homeLimit;
+        } else if (current.usedLimit() != null) {
+            // Same counter as the subscription card and the admin panel.
+            used = current.usedLimit();
+            limit = standardLimit;
         } else if (mode == EntryMode.STANDARD) {
             used = (int) (homeVisits + standardVisits);
             limit = standardLimit;

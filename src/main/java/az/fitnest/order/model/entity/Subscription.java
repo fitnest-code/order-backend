@@ -53,6 +53,15 @@ public class Subscription {
     private Integer remainingLimit;
 
     /**
+     * Visits used in the whole plan, from the counter the admin panel shows and edits.
+     * Null for old rows without that counter.
+     */
+    public Integer usedLimit() {
+        return totalLimit == null || totalLimit <= 0 || remainingLimit == null
+                ? null : Math.max(0, totalLimit - remainingLimit);
+    }
+
+    /**
      * @deprecated BRD v1.1: frozenAt is now tracked on SubscriptionFreeze.startAt.
      * Kept for backward sync with mobile until cutover. Do not write new business logic against this.
      */

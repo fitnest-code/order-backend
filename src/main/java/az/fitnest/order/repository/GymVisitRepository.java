@@ -232,6 +232,17 @@ public interface GymVisitRepository extends JpaRepository<GymVisit, Long> {
             @org.springframework.data.repository.query.Param("subscriptionId") Long subscriptionId,
             @org.springframework.data.repository.query.Param("periodStart") LocalDate periodStart);
 
+    /** Visits that used up the plan so far. Old rows have no entry type; home-gym visits count only in STANDARD mode. */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT COUNT(v) FROM GymVisit v WHERE v.subscriptionId = :subscriptionId
+              AND (v.countsTowardsLimit IS NULL OR v.countsTowardsLimit = TRUE)
+              AND (:withHomeVisits = TRUE OR v.entryType IS NULL
+                   OR v.entryType = az.fitnest.order.model.enums.VisitEntryType.STANDARD)
+            """)
+    long countUsedByPlan(
+            @org.springframework.data.repository.query.Param("subscriptionId") Long subscriptionId,
+            @org.springframework.data.repository.query.Param("withHomeVisits") boolean withHomeVisits);
+
     java.util.Optional<GymVisit> findFirstByUserIdOrderByCheckedInAtAsc(Long userId);
 
     java.util.Optional<GymVisit> findFirstBySubscriptionIdAndGymIdAndEntryTypeAndGymNameIsNotNullOrderByCheckedInAtDesc(

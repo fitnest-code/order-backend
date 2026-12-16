@@ -118,7 +118,7 @@ public class HomeGymCheckInService {
         long totalVisits = standardVisits + allHomeVisits;
         boolean generalFirst = homeGymLimits.generalLimitFirst();
         // With a home gym the general allowance is monthly (12), even if the plan holds more.
-        int generalLimit = Math.min(limit, config.standardMonthlyLimit());
+        int generalLimit = config.oneMonthOf(limit);
         long standardVisitsUsed = generalFirst
                 ? Math.min(totalVisits, active != null ? generalLimit : limit)
                 : standardVisits + (mode == EntryMode.STANDARD ? allHomeVisits : 0);
@@ -322,8 +322,8 @@ public class HomeGymCheckInService {
                 homeGymId,
                 null,
                 standardVisits,
-                // The success screen is monthly (12) even if the plan holds more; enforcement keeps the plan limit.
-                Math.min(limit, homeGymLimits.snapshot().standardMonthlyLimit()),
+                // The success screen is monthly even if the plan holds more; enforcement keeps the plan limit.
+                homeGymLimits.snapshot().oneMonthOf(limit),
                 homeVisits,
                 null,
                 null,
@@ -398,7 +398,7 @@ public class HomeGymCheckInService {
         if (token == null) {
             // The allowance that applies here is monthly (12), even if the plan holds more.
             return confirmationRequired(subscription, gymId, active, homeVisits, standardVisits,
-                    Math.min(limit, config.standardMonthlyLimit()), now);
+                    config.oneMonthOf(limit), now);
         }
         token.setUsedAt(now);
         confirmationTokenRepository.save(token);

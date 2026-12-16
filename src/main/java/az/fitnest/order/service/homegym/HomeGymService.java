@@ -725,9 +725,12 @@ public class HomeGymService {
         String blockedReason = active != null && visitsToCurrent > 0 ? "HOME_GYM_HAS_VISITS" : null;
         boolean generalFirst = homeGymLimits.generalLimitFirst();
         if (generalFirst && active != null) {
-            limit = Math.min(limit, config.standardMonthlyLimit());
+            limit = config.oneMonthOf(limit);
         }
-        int used = (int) (generalFirst ? Math.min(standardVisits, limit) : standardVisits);
+        // Without a home gym the app shows the plan's own counter, so it always equals the admin panel.
+        Integer planUsed = active == null ? subscription.usedLimit() : null;
+        int used = planUsed != null ? planUsed
+                : (int) (generalFirst ? Math.min(standardVisits, limit) : standardVisits);
         int remaining = Math.max(0, limit - used);
 
         boolean canSelect;
