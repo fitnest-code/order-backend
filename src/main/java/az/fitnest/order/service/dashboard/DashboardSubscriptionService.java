@@ -74,6 +74,8 @@ public class DashboardSubscriptionService {
         Map<Long, Long> activeByPlan = countByPlan(current);
         Map<Long, Long> frozenByPlan = toLongMap(
                 subscriptionRepository.countByStatusPerPackage("FROZEN", excluded));
+        Map<Long, Long> startedLast7Days = toLongMap(
+                subscriptionRepository.countStartedPerPackage(now.minusDays(7), now, excluded));
         long active = current.size();
         long frozen = frozenByPlan.values().stream().mapToLong(Long::longValue).sum();
         ActiveHistory history = activeHistory(before, to, activeByPlan);
@@ -92,7 +94,7 @@ public class DashboardSubscriptionService {
                 frozen,
                 ended.count(from, to),
                 renewed.count(from, to),
-                subscriptionRepository.countStartedBetween(now.minusDays(7), now, excluded),
+                startedLast7Days.values().stream().mapToLong(Long::longValue).sum(),
                 startedPrev > 0 ? (startedNow - startedPrev) * 100.0 / startedPrev : null,
                 startedNow >= startedPrev,
                 started.between(from, to),
@@ -104,7 +106,7 @@ public class DashboardSubscriptionService {
                 ended.between(from, to),
                 renewed.count(from, to) - renewed.count(prevFrom, before),
                 renewed.between(from, to),
-                buildPackageCards(now, current, activeByPlan, frozenByPlan, history, before),
+                buildPackageCards(now, current, activeByPlan, frozenByPlan, startedLast7Days, history, before),
                 from.toString(),
                 to.toString()
         );
@@ -276,9 +278,8 @@ public class DashboardSubscriptionService {
 
     private List<DashboardPackageCard> buildPackageCards(
             LocalDateTime now, List<Subscription> current, Map<Long, Long> activeByPlan,
-            Map<Long, Long> frozenByPlan, ActiveHistory history, LocalDate before) {
+            Map<Long, Long> frozenByPlan, Map<Long, Long> startedLast7Days, ActiveHistory history, LocalDate before) {
         Map<Long, Integer> optionMonths = optionMonths();
-        LocalDateTime weekAgo = now.minusDays(7);
         LocalDateTime in30Days = now.plusDays(30);
 
         // Plans on sale are always shown; a retired one only while somebody still has it.
@@ -294,7 +295,7 @@ public class DashboardSubscriptionService {
                             pkg.getName(),
                             own.size(),
                             frozenByPlan.getOrDefault(id, 0L),
-                            own.stream().filter(s -> !s.getStartAt().isBefore(weekAgo)).count(),
+                            startedLast7Days.getOrDefault(id, 0L),
                             own.stream().filter(s -> s.getEndAt() != null && !s.getEndAt().isAfter(in30Days)).count(),
                             Math.round(share * 10.0) / 10.0,
                             history.deltaFrom(before, id, own.size()),

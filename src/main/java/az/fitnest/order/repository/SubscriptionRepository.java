@@ -55,9 +55,9 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     List<Subscription> findCurrentOrderByStartAt(@org.springframework.data.repository.query.Param("now") LocalDateTime now);
 
     @org.springframework.data.jpa.repository.Query(
-            "SELECT COUNT(s) FROM Subscription s " +
-            "WHERE s.startAt BETWEEN :start AND :end AND s.userId NOT IN :excluded")
-    long countStartedBetween(
+            "SELECT s.packageId, COUNT(s) FROM Subscription s " +
+            "WHERE s.startAt BETWEEN :start AND :end AND s.userId NOT IN :excluded GROUP BY s.packageId")
+    List<Object[]> countStartedPerPackage(
             @org.springframework.data.repository.query.Param("start") LocalDateTime start,
             @org.springframework.data.repository.query.Param("end") LocalDateTime end,
             @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
