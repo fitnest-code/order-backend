@@ -16,4 +16,6 @@ public interface TranslationRepository extends JpaRepository<Translation, Long> 
     @Transactional
     @Query("DELETE FROM Translation t WHERE t.entityType = :entityType AND t.entityId = :entityId")
     void deleteByEntityTypeAndEntityId(String entityType, String entityId);
+
+    java.util.List<Translation> findByEntityTypeInAndLanguageCode(java.util.Collection<String> entityTypes, String languageCode);
 }
