@@ -342,16 +342,8 @@ public class UserSubscriptionGrpcServiceImpl extends az.fitnest.order.grpc.UserS
                 }
             } else if (request.getUserId() > 0) {
                 Long userId = request.getUserId();
-                // Indexed (user_id, status) lookup — avoid loading full history
-                subscriptionFreezeRepository.findByUserIdAndStatus(userId, az.fitnest.order.model.enums.FreezeStatus.ACTIVE)
-                        .stream()
-                        .map(az.fitnest.order.model.entity.SubscriptionFreeze::getSubscriptionId)
-                        .distinct()
-                        .forEach(subId -> freezeFinalizeService.terminateActive(subId, reason));
-                subscriptionRepository.findByUserIdAndStatus(userId, "FROZEN")
-                        .forEach(sub -> freezeFinalizeService.terminateActive(sub.getSubscriptionId(), reason));
+                subscriptionService.terminateActiveFreezesForUser(userId, reason);
                 if ("PAYMENT_REFUND_CANCEL".equalsIgnoreCase(reason)) {
-                    subscriptionService.revokeCampaignBonusForRefund(null, userId);
                     homeGymService.onRefundForUser(userId);
                 }
             } else {

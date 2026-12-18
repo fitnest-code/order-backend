@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +26,10 @@ import java.util.UUID;
  *   <li>{@code PAYMENT_SUCCEEDED} — mark Black Friday pricing-campaign redemption
  *       (one-shot; refunds do not clear it). Campaign id comes from the order snapshot
  *       or the outbox payload {@code campaignId} when present.</li>
+ *   <li>{@code PAYMENT_SUCCEEDED} also redeems the promo grant reserved for the order (idempotent).</li>
+ *   <li>{@code PAYMENT_REVERSED} / {@code PAYMENT_REFUNDED} (same payload: userId, paymentId, orderId,
+ *       amount) — any provider: the user's active freeze ends, the campaign bonus is revoked and the
+ *       home gym is ended. This replaces payment-backend's direct terminateActiveFreeze call.</li>
  *   <li>{@code PAYMENT_REVERSED} — full refund of an ABB BNPL order cancels its subscription
  *       at once (PO decision). Other providers keep it ACTIVE until the paid period ends.</li>
  * </ul>
@@ -38,6 +43,8 @@ public class PaymentEventListener {
     public static final String PAYMENT_SUCCEEDED = "PAYMENT_SUCCEEDED";
 
     public static final String PAYMENT_REVERSED = "PAYMENT_REVERSED";
+    public static final String PAYMENT_REFUNDED = "PAYMENT_REFUNDED";
+    static final String REFUND_FREEZE_REASON = "PAYMENT_REFUND_CANCEL";
 
     static final String PROVIDER_ABB_BNPL = "ABB_BNPL";
     static final String TOPIC_PAYMENT_EVENTS = "payment-events";
@@ -75,13 +82,51 @@ public class PaymentEventListener {
         }
 
         if (PAYMENT_SUCCEEDED.equals(eventType)) {
+            redeemPromoIfPresent(event, orderId);
             redeemPricingCampaignIfPresent(event, orderId);
             return;
         }
 
+        if (PAYMENT_REVERSED.equals(eventType) || PAYMENT_REFUNDED.equals(eventType)) {
+            endFreezeOnRefund(parseLong(event.get("userId")), orderId);
+        }
         if (PAYMENT_REVERSED.equals(eventType)
                 && PROVIDER_ABB_BNPL.equals(stringValue(event.get("provider")))) {
             cancelRefundedSubscription(orderId);
+        }
+    }
+
+    /** Idempotent: terminate/revoke/onRefund are no-ops when nothing is left to end. */
+    private void endFreezeOnRefund(Long userId, String orderId) {
+        if (userId == null) {
+            userId = orderRepository.findById(orderId).map(Order::getUserId).orElse(null);
+        }
+        if (userId == null) {
+            log.warn("Refund event for order {} has no userId; freeze not ended", orderId);
+            return;
+        }
+        userSubscriptionService.terminateActiveFreezesForUser(userId, REFUND_FREEZE_REASON);
+        homeGymService.onRefundForUser(userId);
+    }
+
+    /** Promo grants are reserved at checkout; only a successful payment may consume them. */
+    private void redeemPromoIfPresent(Map<String, Object> event, String orderId) {
+        Order order = orderRepository.findById(orderId).orElse(null);
+        BigDecimal finalAmount = event.get("amount") == null ? null : parseDecimal(event.get("amount"));
+        if (finalAmount == null && order != null) {
+            finalAmount = order.getAmount();
+        }
+        BigDecimal discount = order != null && order.getPromoDiscountAmount() != null
+                ? order.getPromoDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal base = finalAmount == null ? null : finalAmount.add(discount);
+        promoOrderService.redeemPromo(orderId, stringValue(event.get("paymentId")), base, discount, finalAmount);
+    }
+
+    private static BigDecimal parseDecimal(Object value) {
+        try {
+            return new BigDecimal(value.toString().trim());
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

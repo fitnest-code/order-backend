@@ -90,11 +90,54 @@ class PaymentEventListenerTest {
     }
 
     @Test
-    void otherProviderReversed_keepsSubscription() {
+    void otherProviderReversed_keepsSubscriptionButEndsFreeze() {
         listener.consumePaymentEvent(
-                "{\"eventType\":\"PAYMENT_REVERSED\",\"orderId\":\"ord_1\",\"provider\":\"KAPITAL\"}");
+                "{\"eventType\":\"PAYMENT_REVERSED\",\"orderId\":\"ord_1\",\"userId\":9,\"provider\":\"KAPITAL\"}");
 
-        verifyNoInteractions(userSubscriptionService, homeGymService);
+        verify(userSubscriptionService).terminateActiveFreezesForUser(9L, "PAYMENT_REFUND_CANCEL");
+        verify(userSubscriptionService, never()).cancelForRefundedPurchase(anyString(), anyString());
+    }
+
+    @Test
+    void paymentRefunded_endsFreezeWithoutCancelling() {
+        listener.consumePaymentEvent(
+                "{\"eventType\":\"PAYMENT_REFUNDED\",\"orderId\":\"ord_1\",\"userId\":9,\"paymentId\":3,\"amount\":10}");
+
+        verify(userSubscriptionService).terminateActiveFreezesForUser(9L, "PAYMENT_REFUND_CANCEL");
+        verify(homeGymService).onRefundForUser(9L);
+        verify(userSubscriptionService, never()).cancelForRefundedPurchase(anyString(), anyString());
+    }
+
+    @Test
+    void refundWithoutUserId_usesOrderOwner() {
+        when(orderRepository.findById("ord_7")).thenReturn(
+                Optional.of(Order.builder().orderId("ord_7").userId(4L).build()));
+
+        listener.consumePaymentEvent("{\"eventType\":\"PAYMENT_REFUNDED\",\"orderId\":\"ord_7\"}");
+
+        verify(userSubscriptionService).terminateActiveFreezesForUser(4L, "PAYMENT_REFUND_CANCEL");
+    }
+
+    @Test
+    void paymentSucceeded_redeemsReservedPromo() {
+        Order order = Order.builder().orderId("ord_3").userId(5L)
+                .promoDiscountAmount(new java.math.BigDecimal("4.00")).build();
+        when(orderRepository.findById("ord_3")).thenReturn(Optional.of(order));
+
+        listener.consumePaymentEvent(
+                "{\"eventType\":\"PAYMENT_SUCCEEDED\",\"orderId\":\"ord_3\",\"paymentId\":55,\"amount\":\"16.00\"}");
+
+        verify(promoOrderService).redeemPromo("ord_3", "55", new java.math.BigDecimal("20.00"),
+                new java.math.BigDecimal("4.00"), new java.math.BigDecimal("16.00"));
+    }
+
+    @Test
+    void paymentSucceeded_redeemIsDelegatedEachTime_soRedeliveryReliesOnIdempotentRedeem() {
+        String msg = "{\"eventType\":\"PAYMENT_SUCCEEDED\",\"orderId\":\"ord_3\",\"paymentId\":55,\"amount\":16}";
+        listener.consumePaymentEvent(msg);
+        listener.consumePaymentEvent(msg);
+
+        verify(promoOrderService, org.mockito.Mockito.times(2)).redeemPromo(eq("ord_3"), eq("55"), any(), any(), any());
     }
 
     @Test

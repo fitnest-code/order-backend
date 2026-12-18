@@ -893,6 +893,20 @@ public class UserSubscriptionService {
                 .build();
     }
 
+    /** Ends every ACTIVE freeze of the user (and FROZEN subscriptions); a refund also revokes the campaign bonus. */
+    public void terminateActiveFreezesForUser(Long userId, String reason) {
+        subscriptionFreezeRepository.findByUserIdAndStatus(userId, az.fitnest.order.model.enums.FreezeStatus.ACTIVE)
+                .stream()
+                .map(az.fitnest.order.model.entity.SubscriptionFreeze::getSubscriptionId)
+                .distinct()
+                .forEach(subId -> freezeFinalizeService.terminateActive(subId, reason));
+        subscriptionRepository.findByUserIdAndStatus(userId, "FROZEN")
+                .forEach(sub -> freezeFinalizeService.terminateActive(sub.getSubscriptionId(), reason));
+        if ("PAYMENT_REFUND_CANCEL".equalsIgnoreCase(reason)) {
+            revokeCampaignBonusForRefund(null, userId);
+        }
+    }
+
     @Transactional
     public void revokeCampaignBonusForRefund(Long subscriptionId, Long userId) {
         if (subscriptionId != null && subscriptionId > 0) {
