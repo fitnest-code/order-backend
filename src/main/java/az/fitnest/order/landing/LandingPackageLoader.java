@@ -1,5 +1,6 @@
 package az.fitnest.order.landing;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.landing.LandingPackages.Option;
 import az.fitnest.order.landing.LandingPackages.Plan;
 import az.fitnest.order.model.entity.PackageOption;
@@ -61,7 +62,7 @@ class LandingPackageLoader {
                 option.getDurationMonths(),
                 visits == null ? 0 : visits,
                 option.getPriceStandard(),
-                option.getPriceDiscounted() != null ? option.getPriceDiscounted() : option.getPriceStandard(),
+                PriceResolver.payablePrice(option),
                 plan.getCurrency());
     }
 

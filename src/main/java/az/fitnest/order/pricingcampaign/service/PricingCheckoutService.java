@@ -1,5 +1,6 @@
 package az.fitnest.order.pricingcampaign.service;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.dto.CheckoutPaymentInfoDto;
 import az.fitnest.order.dto.epoint.EpointPaymentRequest;
 import az.fitnest.order.dto.epoint.EpointResponse;
@@ -311,11 +312,12 @@ public class PricingCheckoutService {
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("error.duration_config_not_found"));
         // List price is priceStandard ONLY; priceDiscounted must never leak into campaign pricing.
-        if (option.getPriceStandard() == null || option.getDurationMonths() == null) {
+        BigDecimal listPrice = PriceResolver.listPrice(option);
+        if (listPrice == null || option.getDurationMonths() == null) {
             throw new BadRequestException("error.duration_config_not_found");
         }
         PricingCampaign campaign = campaignService.applicableCampaign(userId).orElse(null);
-        PricingDto pricing = campaignService.computePricing(option.getPriceStandard(), option.getDurationMonths(), campaign, packageId);
+        PricingDto pricing = campaignService.computePricing(listPrice, option.getDurationMonths(), campaign, packageId);
         CheckoutPreviewResponseV2.FitCoinPart fitCoin = fitCoin(userId, useFitCoin, pricing.finalPrice());
         BigDecimal total = pricing.finalPrice().subtract(fitCoin.usedAmount());
         return new Quote(pkg, option, pricing, fitCoin, total.max(BigDecimal.ZERO));

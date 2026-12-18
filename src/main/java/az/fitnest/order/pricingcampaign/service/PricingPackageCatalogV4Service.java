@@ -1,5 +1,6 @@
 package az.fitnest.order.pricingcampaign.service;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.model.entity.PackageOption;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.pricingcampaign.dto.PackageOptionV4Dto;
@@ -32,12 +33,12 @@ public class PricingPackageCatalogV4Service {
 
     private PackageV4Dto toDto(SubscriptionPackage p, PricingCampaign campaign) {
         List<PackageOptionV4Dto> options = p.getOptions().stream()
-                .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && o.getPriceStandard() != null
+                .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && PriceResolver.listPrice(o) != null
                         && o.getDurationMonths() != null && o.getDurationMonths() > 0)
                 .sorted(Comparator.comparing(PackageOption::getDurationMonths))
                 // List price is priceStandard only; priceDiscounted is a legacy field Black Friday ignores.
                 .map(o -> new PackageOptionV4Dto(o.getId(), o.getDurationMonths(),
-                        campaignService.computePricing(o.getPriceStandard(), o.getDurationMonths(), campaign, p.getId())))
+                        campaignService.computePricing(PriceResolver.listPrice(o), o.getDurationMonths(), campaign, p.getId())))
                 .toList();
         return new PackageV4Dto(p.getId(), p.getName(), p.getCurrency(), p.getSortOrder(), options);
     }

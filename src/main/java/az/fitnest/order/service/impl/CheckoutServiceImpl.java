@@ -1,5 +1,6 @@
 package az.fitnest.order.service.impl;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.service.CheckoutService;
 import az.fitnest.order.dto.CheckoutRequest;
 import az.fitnest.order.dto.CheckoutResponse;
@@ -50,7 +51,7 @@ public class CheckoutServiceImpl implements CheckoutService {
                 .filter(o -> o.getId().equals(optionId))
                 .findFirst()
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.duration_config_not_found"));
-        BigDecimal baseAmount = option.getPriceDiscounted() != null ? option.getPriceDiscounted() : option.getPriceStandard();
+        BigDecimal baseAmount = PriceResolver.payablePrice(option);
         String orderId = "ord_" + UUID.randomUUID().toString().substring(0, 8);
         String language = "az";
 

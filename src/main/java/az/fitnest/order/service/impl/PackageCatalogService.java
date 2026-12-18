@@ -1,5 +1,6 @@
 package az.fitnest.order.service.impl;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.util.SubscriptionTier;
 import az.fitnest.order.client.CatalogServiceGrpcClient;
 import az.fitnest.order.dto.PackageBenefitDto;
@@ -425,10 +426,7 @@ public class PackageCatalogService {
     }
 
     private BigDecimal effectiveOptionPrice(PackageOption option) {
-        if (option.getPriceDiscounted() != null) {
-            return option.getPriceDiscounted();
-        }
-        return option.getPriceStandard();
+        return PriceResolver.payablePrice(option);
     }
 
     private String getDurationLabel(Integer months, String lang) {

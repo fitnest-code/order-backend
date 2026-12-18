@@ -1,5 +1,6 @@
 package az.fitnest.order.grpc;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.model.entity.PackageOption;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.entity.PlanBenefit;
@@ -248,7 +249,7 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
      * otherwise legacy {@code priceDiscounted ?: priceStandard}.
      */
     private void setCharge(GetOptionDetailsResponse.Builder response, PackageOption option, Long userId, Long packageId) {
-        BigDecimal standard = option.getPriceStandard();
+        BigDecimal standard = PriceResolver.listPrice(option);
         Integer months = option.getDurationMonths();
         if (standard != null && months != null && months > 0) {
             PricingDto pricing = pricingCampaignService.computePricing(standard, months, userId, packageId);
@@ -260,11 +261,8 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
                 return;
             }
         }
-        if (option.getPriceDiscounted() != null) {
-            response.setAmount(option.getPriceDiscounted().doubleValue());
-            return;
-        }
-        response.setAmount(standard != null ? standard.doubleValue() : 0.0);
+        BigDecimal payable = PriceResolver.payablePrice(option);
+        response.setAmount(payable != null ? payable.doubleValue() : 0.0);
     }
 
     private SubscriptionPackageInfo mapPackageToGrpc(SubscriptionPackage pkg) {

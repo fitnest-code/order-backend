@@ -1,5 +1,6 @@
 package az.fitnest.order.service.impl;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.dto.ActiveSubscriptionResponse;
 import az.fitnest.order.dto.SubscriptionDetailsDto;
 import az.fitnest.order.model.entity.CampaignOffer;
@@ -230,9 +231,7 @@ public class UserSubscriptionService {
                         .orElse(null);
             }
             if (matchedOption != null) {
-                effectivePrice = matchedOption.getPriceDiscounted() != null
-                        ? matchedOption.getPriceDiscounted()
-                        : matchedOption.getPriceStandard();
+                effectivePrice = PriceResolver.payablePrice(matchedOption);
             }
             var entitlementOpt = freezeEntitlementService != null ? freezeEntitlementService.getBySubscriptionId(subscription.getSubscriptionId()) : null;
             az.fitnest.order.model.entity.SubscriptionFreezeEntitlement entitlement = entitlementOpt != null ? entitlementOpt.orElse(null) : null;

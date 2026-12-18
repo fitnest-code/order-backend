@@ -1,5 +1,6 @@
 package az.fitnest.order.pricingcampaign.service;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.entity.promo.PromoGrantStatus;
 import az.fitnest.order.pricingcampaign.dto.*;
@@ -185,9 +186,9 @@ public class PricingCampaignService {
         record Candidate(PricingDto pricing, int months, String currency) {}
         return packageRepository.findByIsActiveTrueWithOptions().stream()
                 .flatMap(p -> p.getOptions().stream()
-                        .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && o.getPriceStandard() != null
+                        .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && PriceResolver.listPrice(o) != null
                                 && o.getDurationMonths() != null && o.getDurationMonths() > 0)
-                        .map(o -> new Candidate(computePricing(o.getPriceStandard(), o.getDurationMonths(), campaign, p.getId()),
+                        .map(o -> new Candidate(computePricing(PriceResolver.listPrice(o), o.getDurationMonths(), campaign, p.getId()),
                                 o.getDurationMonths(), currencyOf(p))))
                 .min(Comparator.comparing(c -> c.pricing().monthlyPrice()))
                 .map(c -> new StartingFromDto(c.pricing().monthlyPrice(), c.pricing().monthlyListPrice(),
