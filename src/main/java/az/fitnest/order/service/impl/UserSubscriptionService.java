@@ -886,7 +886,7 @@ public class UserSubscriptionService {
                 .build();
     }
 
-    /** Ends every ACTIVE freeze of the user (and FROZEN subscriptions); a refund also revokes the campaign bonus. */
+    /** Ends every ACTIVE freeze of the user (and FROZEN subscriptions). Legacy user-wide gRPC path. */
     public void terminateActiveFreezesForUser(Long userId, String reason) {
         subscriptionFreezeRepository.findByUserIdAndStatus(userId, az.fitnest.order.model.enums.FreezeStatus.ACTIVE)
                 .stream()
@@ -895,9 +895,14 @@ public class UserSubscriptionService {
                 .forEach(subId -> freezeFinalizeService.terminateActive(subId, reason));
         subscriptionRepository.findByUserIdAndStatus(userId, "FROZEN")
                 .forEach(sub -> freezeFinalizeService.terminateActive(sub.getSubscriptionId(), reason));
-        if ("PAYMENT_REFUND_CANCEL".equalsIgnoreCase(reason)) {
-            revokeCampaignBonusForRefund(null, userId);
-        }
+    }
+
+    /** Subscriptions bought with this payment order; empty for legacy rows without the order id. */
+    @Transactional(readOnly = true)
+    public List<Long> findPurchasedSubscriptionIds(String provider, String orderId) {
+        List<Long> ids = provider == null || provider.isBlank()
+                ? List.of() : subscriptionRepository.findIdsByPurchasePayment(provider, orderId);
+        return ids.isEmpty() ? subscriptionRepository.findIdsByPurchasePaymentOrderId(orderId) : ids;
     }
 
     @Transactional

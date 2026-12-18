@@ -3,6 +3,7 @@ package az.fitnest.order.event;
 import az.fitnest.order.model.entity.Order;
 import az.fitnest.order.pricingcampaign.service.PricingCampaignService;
 import az.fitnest.order.repository.OrderRepository;
+import az.fitnest.order.service.freeze.FreezeFinalizeService;
 import az.fitnest.order.service.homegym.HomeGymService;
 import az.fitnest.order.service.impl.UserSubscriptionService;
 import az.fitnest.order.service.promo.PromoOrderService;
@@ -56,6 +57,7 @@ public class PaymentEventListener {
     private final PricingCampaignService pricingCampaignService;
     private final UserSubscriptionService userSubscriptionService;
     private final HomeGymService homeGymService;
+    private final FreezeFinalizeService freezeFinalizeService;
 
     @KafkaListener(topics = TOPIC_PAYMENT_EVENTS, groupId = GROUP_ID)
     public void consumePaymentEvent(String message) {
@@ -88,7 +90,7 @@ public class PaymentEventListener {
         }
 
         if (PAYMENT_REVERSED.equals(eventType) || PAYMENT_REFUNDED.equals(eventType)) {
-            endFreezeOnRefund(parseLong(event.get("userId")), orderId);
+            endFreezeOnRefund(stringValue(event.get("provider")), orderId);
         }
         if (PAYMENT_REVERSED.equals(eventType)
                 && PROVIDER_ABB_BNPL.equals(stringValue(event.get("provider")))) {
@@ -96,17 +98,31 @@ public class PaymentEventListener {
         }
     }
 
-    /** Idempotent: terminate/revoke/onRefund are no-ops when nothing is left to end. */
-    private void endFreezeOnRefund(Long userId, String orderId) {
-        if (userId == null) {
-            userId = orderRepository.findById(orderId).map(Order::getUserId).orElse(null);
-        }
-        if (userId == null) {
-            log.warn("Refund event for order {} has no userId; freeze not ended", orderId);
+    /**
+     * Acts only on the subscription(s) bought with the refunded payment order. Every step is idempotent
+     * (no active freeze / bonus already revoked / no active home gym), so a redelivered event is harmless.
+     * A failure in one step is logged and does not stop the next step nor the BNPL cancellation.
+     */
+    private void endFreezeOnRefund(String provider, String orderId) {
+        List<Long> ids = userSubscriptionService.findPurchasedSubscriptionIds(provider, orderId);
+        if (ids.isEmpty()) {
+            log.warn("Refunded order {} has no linked subscription; end its freeze/bonus/home gym manually", orderId);
             return;
         }
-        userSubscriptionService.terminateActiveFreezesForUser(userId, REFUND_FREEZE_REASON);
-        homeGymService.onRefundForUser(userId);
+        for (Long id : ids) {
+            // Freeze first: it runs in its own transaction and locks the subscription row.
+            runStep("terminate freeze", id, () -> freezeFinalizeService.terminateActive(id, REFUND_FREEZE_REASON));
+            runStep("revoke campaign bonus", id, () -> userSubscriptionService.revokeCampaignBonusForRefund(id, null));
+            runStep("end home gym", id, () -> homeGymService.onRefund(id));
+        }
+    }
+
+    private void runStep(String step, Long subscriptionId, Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException e) {
+            log.error("Refund step '{}' failed for subscription {}", step, subscriptionId, e);
+        }
     }
 
     /** Promo grants are reserved at checkout; only a successful payment may consume them. */
@@ -119,7 +135,8 @@ public class PaymentEventListener {
         BigDecimal discount = order != null && order.getPromoDiscountAmount() != null
                 ? order.getPromoDiscountAmount() : BigDecimal.ZERO;
         BigDecimal base = finalAmount == null ? null : finalAmount.add(discount);
-        promoOrderService.redeemPromo(orderId, stringValue(event.get("paymentId")), base, discount, finalAmount);
+        promoOrderService.redeemPromo(orderId, stringValue(event.get("paymentId")), base, discount, finalAmount,
+                order == null ? null : order.getPromoCampaignId(), order == null ? null : order.getUserId());
     }
 
     private static BigDecimal parseDecimal(Object value) {

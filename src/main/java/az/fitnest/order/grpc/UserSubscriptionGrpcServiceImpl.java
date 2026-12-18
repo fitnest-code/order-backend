@@ -344,6 +344,7 @@ public class UserSubscriptionGrpcServiceImpl extends az.fitnest.order.grpc.UserS
                 Long userId = request.getUserId();
                 subscriptionService.terminateActiveFreezesForUser(userId, reason);
                 if ("PAYMENT_REFUND_CANCEL".equalsIgnoreCase(reason)) {
+                    subscriptionService.revokeCampaignBonusForRefund(null, userId);
                     homeGymService.onRefundForUser(userId);
                 }
             } else {
