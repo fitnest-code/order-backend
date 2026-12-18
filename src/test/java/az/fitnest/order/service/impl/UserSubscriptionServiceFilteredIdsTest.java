@@ -51,4 +51,27 @@ class UserSubscriptionServiceFilteredIdsTest {
         assertTrue(sql.contains("s2.endAt IS NULL OR s2.endAt > :now"), sql);
         verify(typedQuery).setParameter(eq("now"), any(java.time.LocalDateTime.class));
     }
+
+    private String jpqlFor(GetFilteredUserIdsRequest request) {
+        when(entityManager.createQuery(anyString(), eq(Long.class))).thenReturn(typedQuery);
+        when(typedQuery.getResultList()).thenReturn(List.of());
+        service.getFilteredUserIds(request);
+        ArgumentCaptor<String> jpql = ArgumentCaptor.forClass(String.class);
+        verify(entityManager).createQuery(jpql.capture(), eq(Long.class));
+        return jpql.getValue();
+    }
+
+    @Test
+    void packageOrDurationAlone_showsOnlyCurrentSubscriptions() {
+        String sql = jpqlFor(GetFilteredUserIdsRequest.newBuilder().setPackageId(1).setDurationMonths(3).build());
+        assertTrue(sql.contains("(s.status = 'ACTIVE' AND s.startAt <= :now AND (s.endAt IS NULL OR s.endAt > :now)) OR s.status = 'FROZEN'"), sql);
+        verify(typedQuery).setParameter(eq("now"), any(java.time.LocalDateTime.class));
+    }
+
+    @Test
+    void packageWithFinishedStatus_stillShowsEndedOnes() {
+        String sql = jpqlFor(GetFilteredUserIdsRequest.newBuilder().setPackageId(1).setSubscriptionStatus("FINISHED").build());
+        assertTrue(sql.contains("s.status IN ('FINISHED', 'EXPIRED', 'CANCELLED')"), sql);
+        assertTrue(!sql.contains("OR s.status = 'FROZEN')"), sql);
+    }
 }

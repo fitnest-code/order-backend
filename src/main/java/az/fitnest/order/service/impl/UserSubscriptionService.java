@@ -1111,10 +1111,14 @@ public class UserSubscriptionService {
                     parameters.put("endAtLimit", now.plusDays(7));
                     break;
             }
-        } else {
-            if ("FINISH_DATE_ASC".equalsIgnoreCase(sortBy) || "FINISH_DATE_DESC".equalsIgnoreCase(sortBy)) {
-                whereClauses.add("s.status IN ('ACTIVE', 'FROZEN')");
-            }
+        } else if (request.getPackageId() != 0 || request.getDurationMonths() != 0) {
+            // Picking a plan or a duration means "who holds it now": active (and not past its end) or frozen.
+            // Ended rows only show when the admin asks for them with a status filter (e.g. Bitmiş).
+            whereClauses.add("((s.status = 'ACTIVE' AND s.startAt <= :now AND (s.endAt IS NULL OR s.endAt > :now)) "
+                    + "OR s.status = 'FROZEN')");
+            parameters.put("now", LocalDateTime.now());
+        } else if ("FINISH_DATE_ASC".equalsIgnoreCase(sortBy) || "FINISH_DATE_DESC".equalsIgnoreCase(sortBy)) {
+            whereClauses.add("s.status IN ('ACTIVE', 'FROZEN')");
         }
 
         if (!whereClauses.isEmpty()) {
