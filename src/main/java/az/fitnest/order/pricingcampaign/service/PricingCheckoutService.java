@@ -230,34 +230,7 @@ public class PricingCheckoutService {
      * missing cardId fails loudly instead of silently falling back to a card charge the user did not choose.
      */
     private static Route resolveRoute(CheckoutCreateRequestV3 req) {
-        String type = req.paymentType() == null || req.paymentType().isBlank()
-                ? "CARD" : req.paymentType().trim().toUpperCase();
-        switch (type) {
-            case "CARD":
-                return new Route(Provider.EPOINT, null, true);
-            case "INSTALLMENT":
-                String p = req.installmentProvider() == null ? "" : req.installmentProvider().trim().toUpperCase();
-                Integer months = req.installmentMonths();
-                if (months == null || months <= 0) {
-                    throw new BadRequestException("error.installment_months_required");
-                }
-                return switch (p) {
-                    case "TAMKART" -> new Route(Provider.ABB, months, true);
-                    case "BOLKART" -> new Route(Provider.BOB, months, true);
-                    default -> throw new BadRequestException("error.installment_provider_invalid");
-                };
-            case "APPLE_PAY":
-                return new Route(Provider.APPLE_PAY, null, true);
-            case "GOOGLE_PAY":
-                return new Route(Provider.GOOGLE_PAY, null, true);
-            case "SAVED_CARD":
-                if (req.cardId() == null || req.cardId().isBlank()) {
-                    throw new BadRequestException("error.card_id_required");
-                }
-                return new Route(Provider.SAVED_CARD, null, true, req.cardId().trim());
-            default:
-                throw new BadRequestException("error.payment_type_invalid");
-        }
+        return resolveRoute(req.paymentType(), req.installmentProvider(), req.installmentMonths(), req.cardId(), false);
     }
 
     /**
@@ -265,23 +238,30 @@ public class PricingCheckoutService {
      * paymentType=KAPITAL → card HPP; INSTALLMENT + installmentProvider=KAPITAL → Taksit (3/6/12).
      */
     private static Route resolveRouteV4(CheckoutCreateRequestV4 req) {
-        String type = req.paymentType() == null || req.paymentType().isBlank()
-                ? "CARD" : req.paymentType().trim().toUpperCase();
+        return resolveRoute(req.paymentType(), req.installmentProvider(), req.installmentMonths(), req.cardId(), true);
+    }
+
+    private static Route resolveRoute(String paymentType, String installmentProvider, Integer installmentMonths,
+                                      String cardId, boolean kapital) {
+        String type = paymentType == null || paymentType.isBlank() ? "CARD" : paymentType.trim().toUpperCase();
         switch (type) {
             case "CARD":
                 return new Route(Provider.EPOINT, null, true);
             case "KAPITAL":
+                if (!kapital) throw new BadRequestException("error.payment_type_invalid");
                 return new Route(Provider.KAPITAL, null, true);
             case "INSTALLMENT":
-                String p = req.installmentProvider() == null ? "" : req.installmentProvider().trim().toUpperCase();
-                Integer months = req.installmentMonths();
-                if (months == null || months <= 0) {
+                String p = installmentProvider == null ? "" : installmentProvider.trim().toUpperCase();
+                if (installmentMonths == null || installmentMonths <= 0) {
                     throw new BadRequestException("error.installment_months_required");
                 }
                 return switch (p) {
-                    case "TAMKART" -> new Route(Provider.ABB, months, true);
-                    case "BOLKART" -> new Route(Provider.BOB, months, true);
-                    case "KAPITAL" -> new Route(Provider.KAPITAL, months, true);
+                    case "TAMKART" -> new Route(Provider.ABB, installmentMonths, true);
+                    case "BOLKART" -> new Route(Provider.BOB, installmentMonths, true);
+                    case "KAPITAL" -> {
+                        if (!kapital) throw new BadRequestException("error.installment_provider_invalid");
+                        yield new Route(Provider.KAPITAL, installmentMonths, true);
+                    }
                     default -> throw new BadRequestException("error.installment_provider_invalid");
                 };
             case "APPLE_PAY":
@@ -289,10 +269,10 @@ public class PricingCheckoutService {
             case "GOOGLE_PAY":
                 return new Route(Provider.GOOGLE_PAY, null, true);
             case "SAVED_CARD":
-                if (req.cardId() == null || req.cardId().isBlank()) {
+                if (cardId == null || cardId.isBlank()) {
                     throw new BadRequestException("error.card_id_required");
                 }
-                return new Route(Provider.SAVED_CARD, null, true, req.cardId().trim());
+                return new Route(Provider.SAVED_CARD, null, true, cardId.trim());
             default:
                 throw new BadRequestException("error.payment_type_invalid");
         }
