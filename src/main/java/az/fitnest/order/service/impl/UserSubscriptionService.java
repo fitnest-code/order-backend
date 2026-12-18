@@ -1096,10 +1096,15 @@ public class UserSubscriptionService {
                     // Bitmiş = users whose membership ended and who do not currently hold
                     // ACTIVE/FROZEN. Renewal finishes the old row and creates a new ACTIVE one —
                     // without this exclusion those users appear in both Bitmiş and Aktiv.
-                    whereClauses.add("s.status IN ('FINISHED', 'EXPIRED', 'CANCELLED')");
+                    // An ACTIVE row past its end counts as ended too: the hourly expiry job may not
+                    // have run yet, and the ACTIVE filter above already leaves it out.
+                    whereClauses.add("(s.status IN ('FINISHED', 'EXPIRED', 'CANCELLED') "
+                            + "OR (s.status = 'ACTIVE' AND s.endAt IS NOT NULL AND s.endAt <= :now))");
                     whereClauses.add(
                             "NOT EXISTS (SELECT 1 FROM Subscription s2 WHERE s2.userId = s.userId "
-                                    + "AND s2.status IN ('ACTIVE', 'FROZEN'))");
+                                    + "AND (s2.status = 'FROZEN' OR (s2.status = 'ACTIVE' "
+                                    + "AND (s2.endAt IS NULL OR s2.endAt > :now))))");
+                    parameters.put("now", now);
                     break;
                 case "LAST_7_DAYS":
                     whereClauses.add("s.status IN ('ACTIVE', 'FROZEN')");

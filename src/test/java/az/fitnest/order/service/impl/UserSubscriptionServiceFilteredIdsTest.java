@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -45,5 +46,9 @@ class UserSubscriptionServiceFilteredIdsTest {
         assertTrue(sql.contains("NOT EXISTS"), sql);
         assertTrue(sql.contains("ACTIVE"), sql);
         assertTrue(sql.contains("FROZEN"), sql);
+        // Lapsed ACTIVE rows (expiry job not run yet) count as ended; only current ones exclude.
+        assertTrue(sql.contains("s.status = 'ACTIVE' AND s.endAt IS NOT NULL AND s.endAt <= :now"), sql);
+        assertTrue(sql.contains("s2.endAt IS NULL OR s2.endAt > :now"), sql);
+        verify(typedQuery).setParameter(eq("now"), any(java.time.LocalDateTime.class));
     }
 }

@@ -75,6 +75,16 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
             @org.springframework.data.repository.query.Param("end") LocalDateTime end,
             @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
 
+    /** Dashboard: start and end of every non-cancelled subscription ending in the window, per user. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT s.userId, s.startAt, s.endAt FROM Subscription s " +
+            "WHERE s.status IN ('ACTIVE', 'FROZEN', 'FINISHED', 'EXPIRED') " +
+            "AND s.endAt BETWEEN :start AND :end AND s.userId NOT IN :excluded")
+    List<Object[]> findEndingBetween(
+            @org.springframework.data.repository.query.Param("start") LocalDateTime start,
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
+
     /** Dashboard: ended subscriptions per day of their end date. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT CAST(s.endAt AS LocalDate), COUNT(s) FROM Subscription s " +

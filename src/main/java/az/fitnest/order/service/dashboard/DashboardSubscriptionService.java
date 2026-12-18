@@ -89,6 +89,8 @@ public class DashboardSubscriptionService {
             frozenSparkline.add((double) frozenAtEndOf(day, freezes));
         }
 
+        List<Double> expiringSparkline = expiringSparkline(from, to, excluded);
+
         return new DashboardSubscriptionSummaryResponse(
                 active,
                 frozen,
@@ -108,8 +110,30 @@ public class DashboardSubscriptionService {
                 renewed.between(from, to),
                 buildPackageCards(now, current, activeByPlan, frozenByPlan, startedLast7Days, history, before),
                 from.toString(),
-                to.toString()
+                to.toString(),
+                expiringSparkline
         );
+    }
+
+    /**
+     * Customers whose subscription ran out within 7 days of each day's end ("Abunəlikdə son 7 gün"),
+     * rebuilt from start/end dates. Cancelled rows are left out: their end date is the cancel date.
+     */
+    private List<Double> expiringSparkline(LocalDate from, LocalDate to, List<Long> excluded) {
+        List<Object[]> rows = subscriptionRepository.findEndingBetween(
+                from.atStartOfDay(), to.plusDays(8).atStartOfDay(), excluded);
+        List<Double> series = new ArrayList<>();
+        for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+            LocalDateTime moment = day.atTime(END_OF_DAY);
+            LocalDateTime limit = moment.plusDays(7);
+            series.add((double) rows.stream()
+                    .filter(r -> !((LocalDateTime) r[1]).isAfter(moment))
+                    .filter(r -> ((LocalDateTime) r[2]).isAfter(moment) && !((LocalDateTime) r[2]).isAfter(limit))
+                    .map(r -> (Long) r[0])
+                    .distinct()
+                    .count());
+        }
+        return series;
     }
 
     private static long frozenAtEndOf(LocalDate day, List<SubscriptionFreeze> freezes) {
