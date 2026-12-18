@@ -145,9 +145,7 @@ public class UserSubscriptionService {
                     subscription = latest;
                     checkLazyFinalize(subscription);
                     String rawStatus = subscription.getStatus();
-                    if (Boolean.TRUE.equals(subscription.getIsUpgraded())) {
-                        subscriptionStatus = "changed";
-                    } else if ("ACTIVE".equalsIgnoreCase(rawStatus) && subscription.getEndAt() != null &&
+                    if ("ACTIVE".equalsIgnoreCase(rawStatus) && subscription.getEndAt() != null &&
                             !subscription.getEndAt().isBefore(LocalDateTime.now()) &&
                             !subscription.getEndAt().isAfter(LocalDateTime.now().plusDays(7))) {
                         subscriptionStatus = "last_7_days";
@@ -1111,9 +1109,6 @@ public class UserSubscriptionService {
                     whereClauses.add("s.endAt BETWEEN :now AND :endAtLimit");
                     parameters.put("now", now);
                     parameters.put("endAtLimit", now.plusDays(7));
-                    break;
-                case "CHANGED":
-                    whereClauses.add("s.isUpgraded = true");
                     break;
             }
         } else {

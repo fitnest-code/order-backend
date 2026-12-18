@@ -64,6 +64,9 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
 
     List<Subscription> findByUserIdIn(List<Long> userIds);
 
+    @org.springframework.data.jpa.repository.Query("SELECT DISTINCT s.userId FROM Subscription s WHERE s.userId IN :userIds")
+    java.util.Set<Long> findUserIdsWithSubscriptions(@org.springframework.data.repository.query.Param("userIds") java.util.Collection<Long> userIds);
+
     /** Dashboard sparkline: new subscription starts per day. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT CAST(s.startAt AS LocalDate), COUNT(s) FROM Subscription s " +

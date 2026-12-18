@@ -43,10 +43,16 @@ public class UserSubscriptionGrpcServiceImpl extends az.fitnest.order.grpc.UserS
     public void getActiveSubscriptions(az.fitnest.order.grpc.GetActiveSubscriptionsRequest request, StreamObserver<az.fitnest.order.grpc.GetActiveSubscriptionsResponse> responseObserver) {
         try {
             az.fitnest.order.grpc.GetActiveSubscriptionsResponse.Builder responseBuilder = az.fitnest.order.grpc.GetActiveSubscriptionsResponse.newBuilder();
+            java.util.Set<Long> everSubscribed = request.getUserIdsCount() == 0 ? java.util.Set.of()
+                    : subscriptionRepository.findUserIdsWithSubscriptions(request.getUserIdsList());
             for (Long userId : request.getUserIdsList()) {
                 try {
                     ActiveSubscriptionResponse dto = subscriptionService.getActiveSubscription(userId);
-                    responseBuilder.putSubscriptions(userId, buildGrpcActiveSubscriptionResponse(dto));
+                    az.fitnest.order.grpc.ActiveSubscriptionResponse grpc = buildGrpcActiveSubscriptionResponse(dto);
+                    if (isEnded(dto, everSubscribed.contains(userId))) {
+                        grpc = grpc.toBuilder().setSubscriptionStatus("FINISHED").build();
+                    }
+                    responseBuilder.putSubscriptions(userId, grpc);
                 } catch (Exception e) {
                     log.error("Failed to get active subscription for user {}: {}", userId, e.getMessage());
                 }
@@ -59,6 +65,20 @@ public class UserSubscriptionGrpcServiceImpl extends az.fitnest.order.grpc.UserS
                     .withCause(e)
                     .asRuntimeException());
         }
+    }
+
+    /**
+     * Admin list: a user stays "finished" until they renew — same rule as the FINISHED filter.
+     * Covers a latest row that is EXPIRED/CANCELLED (reported as no plan) and an ACTIVE row past its end
+     * that the hourly expiry job has not closed yet.
+     */
+    static boolean isEnded(ActiveSubscriptionResponse dto, boolean everSubscribed) {
+        var sub = dto != null ? dto.subscription() : null;
+        if (sub == null || sub.getSubscriptionId() == null) {
+            return everSubscribed;
+        }
+        return "ACTIVE".equalsIgnoreCase(sub.getRawStatus())
+                && sub.getEndAt() != null && sub.getEndAt().isBefore(java.time.LocalDate.now());
     }
 
     private az.fitnest.order.grpc.ActiveSubscriptionResponse buildGrpcActiveSubscriptionResponse(ActiveSubscriptionResponse dto) {
