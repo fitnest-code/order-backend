@@ -1,5 +1,6 @@
 package az.fitnest.order.service.impl;
 
+import az.fitnest.order.util.SubscriptionTier;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
 import az.fitnest.order.dto.PackageOptionEntityDto;
 import az.fitnest.order.dto.SubscriptionPackageWithOptionsRequest;
@@ -161,12 +162,10 @@ public class SubscriptionPackageAdminService {
     @Transactional
     @EvictPackageCaches
     public void addPackageWithOptions(SubscriptionPackageWithOptionsRequest request) {
-        List<String> allowedNames = List.of("Bronze", "Silver", "Gold", "Platinum");
-        if (request.name() == null || request.name().isBlank() || !allowedNames.contains(request.name())) {
-            throw new az.fitnest.order.exception.BadRequestException("error.invalid_package_name");
-        }
+        SubscriptionTier tier = tierOf(request.name());
+        // One plan per tier: "GOLD" or "Золото" updates the Gold plan instead of adding a second one.
         SubscriptionPackage pkg = packageRepository.findAllWithOptions().stream()
-            .filter(p -> p.getName().equals(request.name()))
+            .filter(p -> SubscriptionTier.fromName(p.getName()).orElse(null) == tier)
             .findFirst()
             .orElse(null);
 
@@ -234,10 +233,7 @@ public class SubscriptionPackageAdminService {
     @Transactional
     @EvictPackageCaches
     public Long createPackage(String name, String currency, BillingPeriod billingPeriod, Boolean isActive) {
-        List<String> allowedNames = List.of("Bronze", "Silver", "Gold", "Platinum");
-        if (name == null || name.isBlank() || !allowedNames.contains(name)) {
-            throw new az.fitnest.order.exception.BadRequestException("error.invalid_package_name");
-        }
+        requireFreeTier(tierOf(name), null);
         SubscriptionPackage pkg = new SubscriptionPackage();
         pkg.setName(name);
         pkg.setCurrency(currency != null ? currency : "AZN");
@@ -252,10 +248,7 @@ public class SubscriptionPackageAdminService {
     @EvictPackageCaches
     public void updatePackageWithOptions(Long packageId, SubscriptionPackageWithOptionsRequest request) {
         cleanupStaleOptionBenefitsTable();
-        List<String> allowedNames = List.of("Bronze", "Silver", "Gold", "Platinum");
-        if (request.name() == null || request.name().isBlank() || !allowedNames.contains(request.name())) {
-            throw new az.fitnest.order.exception.BadRequestException("error.invalid_package_name");
-        }
+        requireFreeTier(tierOf(request.name()), packageId);
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
 
@@ -464,5 +457,18 @@ public class SubscriptionPackageAdminService {
                 pkg.getBenefits().add(new az.fitnest.order.model.entity.PlanBenefit(text, icon));
             }
         }
+    }
+
+    /** The tier a plan name stands for (any language or case); anything else is not a plan name. */
+    private static SubscriptionTier tierOf(String name) {
+        return SubscriptionTier.fromName(name)
+                .orElseThrow(() -> new az.fitnest.order.exception.BadRequestException("error.invalid_package_name"));
+    }
+
+    /** Tier order comes from the names, so two plans may not share a tier. */
+    private void requireFreeTier(SubscriptionTier tier, Long ownId) {
+        boolean taken = packageRepository.findAll().stream()
+                .anyMatch(p -> !p.getId().equals(ownId) && SubscriptionTier.fromName(p.getName()).orElse(null) == tier);
+        if (taken) throw new az.fitnest.order.exception.BadRequestException("error.duplicate_package_tier");
     }
 }

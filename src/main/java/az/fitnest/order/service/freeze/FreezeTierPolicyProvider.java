@@ -1,8 +1,8 @@
 package az.fitnest.order.service.freeze;
 
+import az.fitnest.order.util.SubscriptionTier;
 import org.springframework.stereotype.Component;
 
-import java.util.Locale;
 
 /**
  * Maps subscription tier (derived from SubscriptionPackage.name) to
@@ -36,12 +36,12 @@ public class FreezeTierPolicyProvider {
      */
     public int getAllowedDays(String packageName) {
         if (packageName == null) return 0;
-        String lower = packageName.toLowerCase(Locale.ROOT);
-        if (lower.contains("platinum")) return PLATINUM_DAYS;
-        if (lower.contains("gold"))     return GOLD_DAYS;
-        if (lower.contains("silver"))   return SILVER_DAYS;
-        if (lower.contains("bronze"))   return BRONZE_DAYS;
-        return 0;
+        return SubscriptionTier.fromName(packageName).map(t -> switch (t) {
+            case PLATINUM -> PLATINUM_DAYS;
+            case GOLD -> GOLD_DAYS;
+            case SILVER -> SILVER_DAYS;
+            case BRONZE -> BRONZE_DAYS;
+        }).orElse(0);
     }
 
     /**

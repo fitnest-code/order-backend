@@ -31,23 +31,25 @@ public interface SubscriptionPackageRepository extends JpaRepository<Subscriptio
     @Query("SELECT p FROM SubscriptionPackage p LEFT JOIN FETCH p.options LEFT JOIN FETCH p.benefits WHERE p.id IN :ids")
     List<SubscriptionPackage> findAllByIdWithOptions(@Param("ids") List<Long> ids);
 
-    @Query("SELECT p FROM SubscriptionPackage p WHERE p.isActive = true ORDER BY " +
-            "CASE LOWER(p.name) " +
-            "  WHEN 'bronze' THEN 1 " +
-            "  WHEN 'silver' THEN 2 " +
-            "  WHEN 'gold' THEN 3 " +
-            "  WHEN 'platinum' THEN 4 " +
-            "  ELSE 5 END")
-    List<SubscriptionPackage> findByIsActiveTrueOrdered();
+    /** Lowest tier first (recognised from the name in any language), unknown names last, then by id. */
+    default List<SubscriptionPackage> findByIsActiveTrueOrdered() {
+        return byTier(findByIsActiveTrue());
+    }
 
-    @Query("SELECT p FROM SubscriptionPackage p ORDER BY " +
-            "CASE LOWER(p.name) " +
-            "  WHEN 'bronze' THEN 1 " +
-            "  WHEN 'silver' THEN 2 " +
-            "  WHEN 'gold' THEN 3 " +
-            "  WHEN 'platinum' THEN 4 " +
-            "  ELSE 5 END")
-    List<SubscriptionPackage> findAllOrdered();
+    default List<SubscriptionPackage> findAllOrdered() {
+        return byTier(findAll());
+    }
+
+    private static List<SubscriptionPackage> byTier(List<SubscriptionPackage> packages) {
+        return packages.stream()
+                .sorted(java.util.Comparator
+                        .comparingInt((SubscriptionPackage p) -> {
+                            int r = az.fitnest.order.util.SubscriptionTier.rankOf(p.getName());
+                            return r == 0 ? Integer.MAX_VALUE : r;
+                        })
+                        .thenComparing(SubscriptionPackage::getId, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .toList();
+    }
 
     @org.springframework.data.jpa.repository.Query("SELECT o FROM PackageOption o JOIN FETCH o.subscriptionPackage")
     List<az.fitnest.order.model.entity.PackageOption> findAllOptions();

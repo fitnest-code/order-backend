@@ -1,5 +1,6 @@
 package az.fitnest.order.service.impl;
 
+import az.fitnest.order.util.SubscriptionTier;
 import az.fitnest.order.dto.*;
 import az.fitnest.order.model.entity.*;
 import az.fitnest.order.exception.ServiceException;
@@ -302,12 +303,6 @@ public class UpgradeService {
     }
 
     private int getTierRank(String planName) {
-        if (planName == null) return 0;
-        String lower = planName.toLowerCase();
-        if (lower.contains("platinum")) return 4;
-        if (lower.contains("gold")) return 3;
-        if (lower.contains("silver")) return 2;
-        if (lower.contains("bronze")) return 1;
-        return 0;
+        return SubscriptionTier.rankOf(planName);
     }
 }
