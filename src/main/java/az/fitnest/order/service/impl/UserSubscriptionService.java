@@ -546,13 +546,6 @@ public class UserSubscriptionService {
 
     @Scheduled(cron = "0 0 * * * *")
     @Transactional
-    public void autoUnfreezeExpiredSubscriptions() {
-        // BRD v1.1: Legacy unfreeze job disabled to prevent race conditions with SubscriptionFreezeFinalizeWorker and lazy finalize.
-        log.debug("Legacy autoUnfreezeExpiredSubscriptions called — no-op under BRD v1.1.");
-    }
-
-    @Scheduled(cron = "0 0 * * * *")
-    @Transactional
     public void autoFinishExpiredSubscriptions() {
         LocalDateTime now = LocalDateTime.now();
         List<String> statuses = List.of("ACTIVE");

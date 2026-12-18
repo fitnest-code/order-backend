@@ -45,12 +45,6 @@ public class PrimaryGymV4Controller {
     return service.select(userId, request.gymId(), "ADMIN");
   }
 
-  @GetMapping("/api/v4/admin/gyms/{gymId}/primary-subscribers")
-  @PreAuthorize("hasRole('ADMIN')")
-  public List<Affected> affected(@PathVariable Long gymId) {
-    return service.affected(gymId);
-  }
-
   @GetMapping("/api/v4/admin/gyms/{gymId}/settlements/{subscriptionId}")
   @PreAuthorize("hasRole('ADMIN')")
   public Settlement settlement(
