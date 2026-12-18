@@ -287,6 +287,7 @@ public class PackageCatalogService {
                             String localizedBenefit = translationService.getTranslatedValue("PLANBENEFIT", entityId, "description", lang);
                             return PackageBenefitDto.builder()
                                     .description(localizedBenefit != null ? localizedBenefit : b.getDescription())
+                                    .icon(b.getIcon())
                                     .build();
                         })
                         .collect(Collectors.toList()) :
@@ -348,6 +349,7 @@ public class PackageCatalogService {
                             String localizedBenefit = translationService.getTranslatedValue("PLANBENEFIT", entityId, "description", lang);
                             return PackageBenefitDto.builder()
                                     .description(localizedBenefit != null ? localizedBenefit : b.getDescription())
+                                    .icon(b.getIcon())
                                     .build();
                         })
                         .collect(Collectors.toList());

@@ -142,6 +142,10 @@ public class SubscriptionPackageAdminService {
                         .toList() :
                 List.of();
 
+        List<String> benefitIcons = pkg.getBenefits() != null
+                ? pkg.getBenefits().stream().map(az.fitnest.order.model.entity.PlanBenefit::getIcon).toList()
+                : List.of();
+
         return az.fitnest.order.dto.AdminSubscriptionPackageResponse.builder()
                 .packageId(pkg.getId())
                 .name(pkg.getName())
@@ -149,6 +153,7 @@ public class SubscriptionPackageAdminService {
                 .sortOrder(pkg.getSortOrder())
                 .entryLimit(pkg.getEntryLimit())
                 .benefits(localizedBenefits)
+                .benefitIcons(benefitIcons)
                 .durationOptions(options)
                 .build();
     }
@@ -180,18 +185,7 @@ public class SubscriptionPackageAdminService {
         }
 
         pkg.setEntryLimit(request.entryLimit());
-        pkg.getBenefits().clear();
-        if (request.benefits() != null) {
-            java.util.Set<String> uniqueDescriptions = new java.util.HashSet<>();
-            for (az.fitnest.order.model.entity.PlanBenefit b : request.benefits()) {
-                if (b != null && b.getDescription() != null && !b.getDescription().isBlank()) {
-                    String trimmed = b.getDescription().trim();
-                    if (uniqueDescriptions.add(trimmed.toLowerCase())) {
-                        pkg.getBenefits().add(new az.fitnest.order.model.entity.PlanBenefit(trimmed));
-                    }
-                }
-            }
-        }
+        replaceBenefits(pkg, request.benefits());
 
         if (request.options() != null) {
             java.util.Set<Integer> seenDurations = new java.util.HashSet<>();
@@ -272,18 +266,7 @@ public class SubscriptionPackageAdminService {
         pkg.setSortOrder(request.sortOrder() != null ? request.sortOrder() : pkg.getSortOrder());
         pkg.setEntryLimit(request.entryLimit());
         
-        pkg.getBenefits().clear();
-        if (request.benefits() != null) {
-            java.util.Set<String> uniqueDescriptions = new java.util.HashSet<>();
-            for (az.fitnest.order.model.entity.PlanBenefit b : request.benefits()) {
-                if (b != null && b.getDescription() != null && !b.getDescription().isBlank()) {
-                    String trimmed = b.getDescription().trim();
-                    if (uniqueDescriptions.add(trimmed.toLowerCase())) {
-                        pkg.getBenefits().add(new az.fitnest.order.model.entity.PlanBenefit(trimmed));
-                    }
-                }
-            }
-        }
+        replaceBenefits(pkg, request.benefits());
 
         if (request.options() != null) {
             java.util.Set<Integer> seenDurations = new java.util.HashSet<>();
@@ -459,5 +442,27 @@ public class SubscriptionPackageAdminService {
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
         pkg.getBenefits().removeIf(b -> b.getDescription().equals(description));
         packageRepository.save(pkg);
+    }
+
+    // A built-in icon key, or an icon the admin uploaded (catalog stores it; only its stream address is kept).
+    private static final java.util.regex.Pattern ICON_KEY = java.util.regex.Pattern.compile("[a-z0-9-]{1,40}|/api/v1/media/stream/[0-9]{1,19}");
+
+    /** Replaces the plan's services: trimmed, no blanks, no case-insensitive repeats; any other icon value is dropped. */
+    static void replaceBenefits(SubscriptionPackage pkg, List<az.fitnest.order.model.entity.PlanBenefit> benefits) {
+        pkg.getBenefits().clear();
+        if (benefits == null) {
+            return;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (az.fitnest.order.model.entity.PlanBenefit b : benefits) {
+            if (b == null || b.getDescription() == null || b.getDescription().isBlank()) {
+                continue;
+            }
+            String text = b.getDescription().trim();
+            if (seen.add(text.toLowerCase())) {
+                String icon = b.getIcon() != null && ICON_KEY.matcher(b.getIcon()).matches() ? b.getIcon() : null;
+                pkg.getBenefits().add(new az.fitnest.order.model.entity.PlanBenefit(text, icon));
+            }
+        }
     }
 }
