@@ -226,6 +226,13 @@ grpc:
       negotiation-type: plaintext
 
 # Promo code campaign module
+fitnest:
+  campaigns:
+    bakcell:
+      promo-code: BAKCELL20
+      plan-campaign-code: BAKCELL_PLANS
+      phone-prefixes: "55,99"
+
 promo:
   # HMAC key for phone hashing (PII protection). In production inject via Vault.
   hmac:

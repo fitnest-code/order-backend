@@ -27,7 +27,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class PricingCampaignService {
 
-    static final String BAKCELL20_CODE = "BAKCELL20";
+    // Default keeps behaviour; override with fitnest.campaigns.bakcell.promo-code in application.yml.
+    @org.springframework.beans.factory.annotation.Value("${fitnest.campaigns.bakcell.promo-code:BAKCELL20}")
+    private String bakcellPromoCode = "BAKCELL20";
     private static final List<String> ACTIVE_OR_FROZEN = List.of("ACTIVE", "FROZEN");
     // PENDING = a purchase already queued behind the running subscription.
     private static final List<String> QUEUED = List.of("PENDING");
@@ -176,7 +178,7 @@ public class PricingCampaignService {
      * existing promo tables; the promo module itself is untouched.
      */
     boolean hasBakcell20Grant(Long userId) {
-        return promoCampaignRepository.findByCodeNormalized(BAKCELL20_CODE)
+        return promoCampaignRepository.findByCodeNormalized(bakcellPromoCode)
                 .flatMap(pc -> promoGrantRepository.findByCampaignIdAndUserId(pc.getId(), userId))
                 .map(g -> g.getStatus() == PromoGrantStatus.GRANTED || g.getStatus() == PromoGrantStatus.RESERVED)
                 .orElse(false);

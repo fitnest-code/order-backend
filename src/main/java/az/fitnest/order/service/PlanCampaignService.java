@@ -6,7 +6,9 @@ import az.fitnest.order.exception.ConflictException;
 import az.fitnest.order.exception.ResourceNotFoundException;
 import az.fitnest.order.model.entity.PlanCampaign;
 import az.fitnest.order.repository.PlanCampaignRepository;
+import az.fitnest.order.service.promo.PromoPhoneHasher;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.net.URI;
@@ -17,6 +19,13 @@ import java.util.*;
 public class PlanCampaignService {
     private final PlanCampaignRepository repository;
     private final PlanCampaignDirectoryClient directory;
+    private final PromoPhoneHasher phoneHasher;
+
+    // Defaults keep behaviour; override with fitnest.campaigns.bakcell.* in application.yml.
+    @Value("${fitnest.campaigns.bakcell.plan-campaign-code:BAKCELL_PLANS}")
+    private String planCampaignCode = "BAKCELL_PLANS";
+    @Value("${fitnest.campaigns.bakcell.phone-prefixes:55,99}")
+    private String prefixes = "55,99";
 
     public record MobileItem(UUID id, String code, String locale, PlanCampaign.Content content,
                              List<Long> packageIds, List<Integer> durationMonths,
@@ -34,7 +43,7 @@ public class PlanCampaignService {
         if (phone.isEmpty() || !eligiblePhone(phone.get())) return empty();
         List<MobileItem> items = new ArrayList<>();
         for (PlanCampaign campaign : campaigns) {
-            if (!"BAKCELL_PLANS".equals(campaign.getCode())) continue;
+            if (!planCampaignCode.equals(campaign.getCode())) continue;
             if (campaign.getStartsAt() == null || campaign.getEndsAt() == null
                     || now.isBefore(campaign.getStartsAt()) || !now.isBefore(campaign.getEndsAt())) continue;
             List<Long> packages = campaign.getPackageIds() == null ? List.of() : List.of(campaign.getPackageIds());
@@ -54,14 +63,10 @@ public class PlanCampaignService {
     private MobileResponse empty() { return new MobileResponse(2, false, List.of()); }
 
     /** Prefix targeting, not an assertion about the subscriber's current mobile carrier. */
-    public static boolean eligiblePhone(String phone) {
+    public boolean eligiblePhone(String phone) {
         if (phone == null) return false;
-        String normalized = phone.replaceAll("[\\s().-]", "");
-        if (normalized.matches("0(?:55|99)\\d{7}")) normalized = "+994" + normalized.substring(1);
-        else if (normalized.matches("(?:55|99)\\d{7}")) normalized = "+994" + normalized;
-        else if (normalized.startsWith("00994")) normalized = "+" + normalized.substring(2);
-        else if (normalized.startsWith("994")) normalized = "+" + normalized;
-        return normalized.matches("\\+994(?:55|99)\\d{7}");
+        String normalized = phoneHasher.normalizePhone(phone.trim().replaceFirst("^00(?=994)", "+"));
+        return phoneHasher.matchesAllowedPrefix(normalized, prefixes.split("\\s*,\\s*"));
     }
 
     private static String normalizeLanguage(String language) {
