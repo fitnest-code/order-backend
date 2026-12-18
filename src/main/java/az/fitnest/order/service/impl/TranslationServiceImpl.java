@@ -169,6 +169,8 @@ public class TranslationServiceImpl implements TranslationService {
     }
 
     @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    // Package names and benefits are translated, and their lists are cached per language.
+    @EvictPackageCaches
     public void saveOrUpdateTranslation(String entityType, String entityId, String languageCode, String fieldName, String fieldValue) {
         String normalizedEntityType = entityType.toUpperCase();
         String normalizedLanguageCode = languageCode.toUpperCase();
@@ -216,6 +218,8 @@ public class TranslationServiceImpl implements TranslationService {
 
     @Override
     @org.springframework.transaction.annotation.Transactional
+    // Package names and benefits are translated, and their lists are cached per language.
+    @EvictPackageCaches
     public void deleteByEntityTypeAndEntityId(String entityType, String entityId) {
         if (entityType == null || entityId == null) {
             return;
@@ -227,6 +231,8 @@ public class TranslationServiceImpl implements TranslationService {
 
     @Override
     @org.springframework.transaction.annotation.Transactional
+    // Package names and benefits are translated, and their lists are cached per language.
+    @EvictPackageCaches
     public void saveTranslation(String entityType, String entityId, String languageCode, String fieldName, String fieldValue) {
         if (entityType == null || entityId == null || languageCode == null || fieldName == null) {
             return;
