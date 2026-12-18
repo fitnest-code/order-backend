@@ -20,6 +20,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Slf4j
 @RequestMapping("/api/v1/admin/promo-partners")
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
 @Tag(name = "Promo Partners (Admin)", description = "Promo partner management (admin panel)")
 public class PromoPartnerAdminController {
 

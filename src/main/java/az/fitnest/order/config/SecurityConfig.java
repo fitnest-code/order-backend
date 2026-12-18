@@ -47,6 +47,9 @@ public class SecurityConfig {
                         .requestMatchers("/v3/api-docs/**").permitAll()
                         .requestMatchers("/swagger-ui.html").permitAll()
                         .requestMatchers("/actuator/**").permitAll()
+                        // Backstop: the gateway only checks login for /admin paths, so require an admin role here.
+                        // Controllers still carry @PreAuthorize; this protects any future admin endpoint without one.
+                        .requestMatchers("/api/*/admin/**", "/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "OWNER")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex
