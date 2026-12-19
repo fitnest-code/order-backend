@@ -8,6 +8,7 @@ import az.fitnest.order.dto.homegym.HomeGymVisitPage;
 import az.fitnest.order.service.homegym.HomeGymRulesService;
 import az.fitnest.order.service.homegym.HomeGymService;
 import az.fitnest.order.util.UserContext;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.ResponseEntity;
@@ -60,7 +61,7 @@ public class HomeGymController {
     @PutMapping("/subscriptions/{subscriptionId}/home-gym")
     public ResponseEntity<HomeGymResponse> selectHomeGym(
             @PathVariable Long subscriptionId,
-            @RequestBody HomeGymSelectRequest request,
+            @Valid @RequestBody HomeGymSelectRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         Long userId = UserContext.getCurrentUserId();
         return ResponseEntity.ok(homeGymService.selectHomeGym(userId, subscriptionId, request,
@@ -99,7 +100,7 @@ public class HomeGymController {
     @PutMapping("/admin/subscriptions/{subscriptionId}/home-gym")
     public ResponseEntity<HomeGymResponse> selectHomeGymAsAdmin(
             @PathVariable Long subscriptionId,
-            @RequestBody HomeGymSelectRequest request,
+            @Valid @RequestBody HomeGymSelectRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         Long userId = UserContext.getCurrentUserId();
         return ResponseEntity.ok(homeGymService.selectHomeGym(userId, subscriptionId, request,

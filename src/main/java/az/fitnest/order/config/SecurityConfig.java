@@ -42,10 +42,14 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/subscription-packages", "/api/v1/subscription-packages/**").permitAll()
                         .requestMatchers("/api/v1/internal/**").authenticated()
+                        .requestMatchers("/landing/v1/**").permitAll()
                         .requestMatchers("/swagger-ui/**").permitAll()
                         .requestMatchers("/v3/api-docs/**").permitAll()
                         .requestMatchers("/swagger-ui.html").permitAll()
                         .requestMatchers("/actuator/**").permitAll()
+                        // Backstop: the gateway only checks login for /admin paths, so require an admin role here.
+                        // Controllers still carry @PreAuthorize; this protects any future admin endpoint without one.
+                        .requestMatchers("/api/*/admin/**", "/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "OWNER")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex

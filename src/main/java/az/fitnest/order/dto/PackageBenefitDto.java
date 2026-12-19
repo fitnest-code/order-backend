@@ -4,5 +4,6 @@ import lombok.Builder;
 
 @Builder
 public record PackageBenefitDto(
-    String description
+    String description,
+    String icon
 ) {}

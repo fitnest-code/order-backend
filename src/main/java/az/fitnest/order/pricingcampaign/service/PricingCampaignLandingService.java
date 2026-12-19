@@ -1,5 +1,6 @@
 package az.fitnest.order.pricingcampaign.service;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.model.entity.PackageOption;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.pricingcampaign.dto.ActivePricingCampaignDto;
@@ -174,7 +175,7 @@ public class PricingCampaignLandingService {
                             Map<String, String> vars, String locale) {
         List<PackagePrice> prices = packages.stream()
                 .flatMap(p -> p.getOptions().stream()
-                        .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && o.getPriceStandard() != null
+                        .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && PriceResolver.listPrice(o) != null
                                 && o.getDurationMonths() != null && o.getDurationMonths() == months)
                         .sorted(Comparator.comparing(PackageOption::getId))
                         .map(o -> toPackagePrice(p, o, c, months, locale)))
@@ -190,7 +191,7 @@ public class PricingCampaignLandingService {
                                         String locale) {
         // Priced against the campaign itself (not "applicable for user"): the landing advertises the BF price;
         // eligible/usedByUser tell mobile whether it is payable, and checkout preview stays authoritative.
-        PricingDto pricing = campaignService.computePricing(o.getPriceStandard(), months, c, p.getId());
+        PricingDto pricing = campaignService.computePricing(PriceResolver.listPrice(o), months, c, p.getId());
         return new PackagePrice(p.getId(), o.getId(), localizedName(p, locale), pricing.listPrice(),
                 pricing.finalPrice(), pricing.savedAmount(), p.getCurrency() != null ? p.getCurrency() : "AZN",
                 pricing.discountPercent(), pricing.campaignApplied());

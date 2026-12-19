@@ -1,5 +1,6 @@
 package az.fitnest.order.grpc;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.model.entity.PackageOption;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.entity.PlanBenefit;
@@ -60,7 +61,8 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
                             emptyToNull(request.getQrScanId()),
                             emptyToNull(request.getGymName()),
                             // proto3 optional: hasCategoryId distinguishes unset from 0; non-positive ids are treated as unknown.
-                            request.hasCategoryId() && request.getCategoryId() > 0 ? request.getCategoryId() : null);
+                            request.hasCategoryId() && request.getCategoryId() > 0 ? request.getCategoryId() : null,
+                            request.getSubcategory());
             az.fitnest.order.dto.homegym.HomeGymCheckInResult result = homeGymCheckInService.checkIn(context);
 
             az.fitnest.order.grpc.CheckInResponse.Builder response = az.fitnest.order.grpc.CheckInResponse.newBuilder()
@@ -92,6 +94,26 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
                     .setSuccess(false)
                     .setMessage(e.getMessage() != null ? e.getMessage() : "Check-in failed")
                     .build());
+        }
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void changeVisitCategory(az.fitnest.order.grpc.ChangeVisitCategoryRequest request,
+                                    StreamObserver<az.fitnest.order.grpc.ChangeVisitCategoryResponse> responseObserver) {
+        try {
+            String error = homeGymCheckInService.changeCategory(request.getUserId(), request.getGymId(),
+                    request.getVisitId(), request.getCategoryId(), request.getSubcategory(),
+                    java.math.BigDecimal.valueOf(request.getSinglePrice()),
+                    java.math.BigDecimal.valueOf(request.getUnlimitedPrice()));
+            responseObserver.onNext(az.fitnest.order.grpc.ChangeVisitCategoryResponse.newBuilder()
+                    .setError(error != null ? error : "").build());
+        } catch (Exception e) {
+            responseObserver.onError(io.grpc.Status.INTERNAL
+                    .withDescription("Failed to change visit category: " + e.getMessage())
+                    .withCause(e)
+                    .asRuntimeException());
+            return;
         }
         responseObserver.onCompleted();
     }
@@ -200,14 +222,12 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
                         // Legacy payment (gym epoint/ABB/BOB init) re-quotes here — must match BF checkout,
                         // not raw price_discounted, or display (v1 campaign) and charge diverge.
                         Long userId = request.getUserId() == 0 ? null : request.getUserId();
-                        double amount = resolveChargeAmount(optEntity, userId, pkg.getId());
                         String currency = pkg.getCurrency() != null ? pkg.getCurrency() : "AZN";
-                        GetOptionDetailsResponse response = GetOptionDetailsResponse.newBuilder()
-                            .setAmount(amount)
+                        GetOptionDetailsResponse.Builder response = GetOptionDetailsResponse.newBuilder()
                             .setCurrency(currency)
-                            .setDurationMonths(optEntity.getDurationMonths() != null ? optEntity.getDurationMonths() : 0)
-                            .build();
-                        responseObserver.onNext(response);
+                            .setDurationMonths(optEntity.getDurationMonths() != null ? optEntity.getDurationMonths() : 0);
+                        setCharge(response, optEntity, userId, pkg.getId());
+                        responseObserver.onNext(response.build());
                         responseObserver.onCompleted();
                         return;
                     }
@@ -228,19 +248,21 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
      * Same rule as {@code PricingCheckoutService}: campaign final from priceStandard when applicable;
      * otherwise legacy {@code priceDiscounted ?: priceStandard}.
      */
-    double resolveChargeAmount(PackageOption option, Long userId, Long packageId) {
-        BigDecimal standard = option.getPriceStandard();
+    private void setCharge(GetOptionDetailsResponse.Builder response, PackageOption option, Long userId, Long packageId) {
+        BigDecimal standard = PriceResolver.listPrice(option);
         Integer months = option.getDurationMonths();
         if (standard != null && months != null && months > 0) {
             PricingDto pricing = pricingCampaignService.computePricing(standard, months, userId, packageId);
             if (pricing.campaignApplied() && pricing.finalPrice() != null) {
-                return pricing.finalPrice().doubleValue();
+                response.setAmount(pricing.finalPrice().doubleValue());
+                if (pricing.campaignId() != null) {
+                    response.setCampaignId(pricing.campaignId().toString());
+                }
+                return;
             }
         }
-        if (option.getPriceDiscounted() != null) {
-            return option.getPriceDiscounted().doubleValue();
-        }
-        return standard != null ? standard.doubleValue() : 0.0;
+        BigDecimal payable = PriceResolver.payablePrice(option);
+        response.setAmount(payable != null ? payable.doubleValue() : 0.0);
     }
 
     private SubscriptionPackageInfo mapPackageToGrpc(SubscriptionPackage pkg) {

@@ -15,4 +15,12 @@ import lombok.NoArgsConstructor;
 @EqualsAndHashCode
 public class PlanBenefit {
     private String description;
+
+    /** Admin-chosen icon: a key ("dumbbell") or an uploaded one ("/api/v1/media/stream/123"); null lets the apps pick from the text. */
+    @jakarta.persistence.Column(length = 40)
+    private String icon;
+
+    public PlanBenefit(String description) {
+        this.description = description;
+    }
 }

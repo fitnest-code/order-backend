@@ -64,6 +64,9 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
 
     List<Subscription> findByUserIdIn(List<Long> userIds);
 
+    @org.springframework.data.jpa.repository.Query("SELECT DISTINCT s.userId FROM Subscription s WHERE s.userId IN :userIds")
+    java.util.Set<Long> findUserIdsWithSubscriptions(@org.springframework.data.repository.query.Param("userIds") java.util.Collection<Long> userIds);
+
     /** Dashboard sparkline: new subscription starts per day. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT CAST(s.startAt AS LocalDate), COUNT(s) FROM Subscription s " +
@@ -71,6 +74,16 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
             "GROUP BY CAST(s.startAt AS LocalDate) " +
             "ORDER BY CAST(s.startAt AS LocalDate)")
     List<Object[]> countStartsByDay(
+            @org.springframework.data.repository.query.Param("start") LocalDateTime start,
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
+
+    /** Dashboard: start and end of every non-cancelled subscription ending in the window, per user. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT s.userId, s.startAt, s.endAt FROM Subscription s " +
+            "WHERE s.status IN ('ACTIVE', 'FROZEN', 'FINISHED', 'EXPIRED') " +
+            "AND s.endAt BETWEEN :start AND :end AND s.userId NOT IN :excluded")
+    List<Object[]> findEndingBetween(
             @org.springframework.data.repository.query.Param("start") LocalDateTime start,
             @org.springframework.data.repository.query.Param("end") LocalDateTime end,
             @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
@@ -124,6 +137,18 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     List<Subscription> findHomeGymReminderCandidates(
             @org.springframework.data.repository.query.Param("cutoff") LocalDateTime cutoff,
             @org.springframework.data.repository.query.Param("now") LocalDateTime now);
+
+    /** Ids only: the caller must lock the row fresh, not reuse a stale loaded entity. */
+    @org.springframework.data.jpa.repository.Query("SELECT s.subscriptionId FROM Subscription s " +
+            "WHERE s.purchasePaymentProvider = :provider AND s.purchasePaymentOrderId = :orderId")
+    List<Long> findIdsByPurchasePayment(
+            @org.springframework.data.repository.query.Param("provider") String provider,
+            @org.springframework.data.repository.query.Param("orderId") String orderId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT s.subscriptionId FROM Subscription s " +
+            "WHERE s.purchasePaymentOrderId = :orderId")
+    List<Long> findIdsByPurchasePaymentOrderId(
+            @org.springframework.data.repository.query.Param("orderId") String orderId);
 
     void deleteByUserId(Long userId);
 }

@@ -1,5 +1,7 @@
 package az.fitnest.order.service.impl;
 
+import az.fitnest.order.util.PriceResolver;
+import az.fitnest.order.util.SubscriptionTier;
 import az.fitnest.order.client.CatalogServiceGrpcClient;
 import az.fitnest.order.dto.PackageBenefitDto;
 import az.fitnest.order.dto.PackageListResponse;
@@ -43,8 +45,6 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class PackageCatalogService {
-
-    private static final Set<String> FEATURED_PACKAGE_NAMES = Set.of("bronze", "silver", "gold", "platinum");
 
     private final SubscriptionPackageRepository packageRepository;
     private final TranslationService translationService;
@@ -141,8 +141,7 @@ public class PackageCatalogService {
     @Transactional(readOnly = true)
     public SubscriptionPackagesResponseV3 getFeaturedPackages() {
         List<SubscriptionPackage> packages = packageRepository.findByIsActiveTrueOrdered().stream()
-                .filter(pkg -> pkg.getName() != null
-                        && FEATURED_PACKAGE_NAMES.contains(pkg.getName().trim().toLowerCase(Locale.ROOT)))
+                .filter(pkg -> SubscriptionTier.fromName(pkg.getName()).isPresent())
                 .collect(Collectors.toList());
 
         if (packages.isEmpty()) {
@@ -287,6 +286,7 @@ public class PackageCatalogService {
                             String localizedBenefit = translationService.getTranslatedValue("PLANBENEFIT", entityId, "description", lang);
                             return PackageBenefitDto.builder()
                                     .description(localizedBenefit != null ? localizedBenefit : b.getDescription())
+                                    .icon(b.getIcon())
                                     .build();
                         })
                         .collect(Collectors.toList()) :
@@ -348,6 +348,7 @@ public class PackageCatalogService {
                             String localizedBenefit = translationService.getTranslatedValue("PLANBENEFIT", entityId, "description", lang);
                             return PackageBenefitDto.builder()
                                     .description(localizedBenefit != null ? localizedBenefit : b.getDescription())
+                                    .icon(b.getIcon())
                                     .build();
                         })
                         .collect(Collectors.toList());
@@ -425,10 +426,7 @@ public class PackageCatalogService {
     }
 
     private BigDecimal effectiveOptionPrice(PackageOption option) {
-        if (option.getPriceDiscounted() != null) {
-            return option.getPriceDiscounted();
-        }
-        return option.getPriceStandard();
+        return PriceResolver.payablePrice(option);
     }
 
     private String getDurationLabel(Integer months, String lang) {

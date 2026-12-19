@@ -80,4 +80,13 @@ public class GymVisit {
     /** Catalog category scanned at check-in (parity with gym_entrance_history.category_id); null for legacy scans. */
     @Column(name = "category_id")
     private Long categoryId;
+
+    /** True for a subcategory visit: it is never covered by the home-gym bonus. */
+    @Builder.Default
+    @Column(name = "subcategory", nullable = false)
+    private Boolean subcategory = false;
+
+    /** Set when the user corrected the zone right after entering; only one correction is allowed. */
+    @Column(name = "category_changed_at")
+    private LocalDateTime categoryChangedAt;
 }

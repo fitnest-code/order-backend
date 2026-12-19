@@ -1,5 +1,6 @@
 package az.fitnest.order.service.impl;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.dto.ActiveSubscriptionResponse;
 import az.fitnest.order.dto.SubscriptionDetailsDto;
 import az.fitnest.order.model.entity.CampaignOffer;
@@ -145,9 +146,7 @@ public class UserSubscriptionService {
                     subscription = latest;
                     checkLazyFinalize(subscription);
                     String rawStatus = subscription.getStatus();
-                    if (Boolean.TRUE.equals(subscription.getIsUpgraded())) {
-                        subscriptionStatus = "changed";
-                    } else if ("ACTIVE".equalsIgnoreCase(rawStatus) && subscription.getEndAt() != null &&
+                    if ("ACTIVE".equalsIgnoreCase(rawStatus) && subscription.getEndAt() != null &&
                             !subscription.getEndAt().isBefore(LocalDateTime.now()) &&
                             !subscription.getEndAt().isAfter(LocalDateTime.now().plusDays(7))) {
                         subscriptionStatus = "last_7_days";
@@ -232,9 +231,7 @@ public class UserSubscriptionService {
                         .orElse(null);
             }
             if (matchedOption != null) {
-                effectivePrice = matchedOption.getPriceDiscounted() != null
-                        ? matchedOption.getPriceDiscounted()
-                        : matchedOption.getPriceStandard();
+                effectivePrice = PriceResolver.payablePrice(matchedOption);
             }
             var entitlementOpt = freezeEntitlementService != null ? freezeEntitlementService.getBySubscriptionId(subscription.getSubscriptionId()) : null;
             az.fitnest.order.model.entity.SubscriptionFreezeEntitlement entitlement = entitlementOpt != null ? entitlementOpt.orElse(null) : null;
@@ -545,13 +542,6 @@ public class UserSubscriptionService {
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.freeze.not_frozen"));
         String idempotencyKey = "legacy-resume-" + userId + "-" + activeFreeze.getId() + "-" + java.util.UUID.randomUUID();
         subscriptionFreezeService.resumeCommit(userId, activeFreeze.getId(), null, idempotencyKey);
-    }
-
-    @Scheduled(cron = "0 0 * * * *")
-    @Transactional
-    public void autoUnfreezeExpiredSubscriptions() {
-        // BRD v1.1: Legacy unfreeze job disabled to prevent race conditions with SubscriptionFreezeFinalizeWorker and lazy finalize.
-        log.debug("Legacy autoUnfreezeExpiredSubscriptions called — no-op under BRD v1.1.");
     }
 
     @Scheduled(cron = "0 0 * * * *")
@@ -896,6 +886,25 @@ public class UserSubscriptionService {
                 .build();
     }
 
+    /** Ends every ACTIVE freeze of the user (and FROZEN subscriptions). Legacy user-wide gRPC path. */
+    public void terminateActiveFreezesForUser(Long userId, String reason) {
+        subscriptionFreezeRepository.findByUserIdAndStatus(userId, az.fitnest.order.model.enums.FreezeStatus.ACTIVE)
+                .stream()
+                .map(az.fitnest.order.model.entity.SubscriptionFreeze::getSubscriptionId)
+                .distinct()
+                .forEach(subId -> freezeFinalizeService.terminateActive(subId, reason));
+        subscriptionRepository.findByUserIdAndStatus(userId, "FROZEN")
+                .forEach(sub -> freezeFinalizeService.terminateActive(sub.getSubscriptionId(), reason));
+    }
+
+    /** Subscriptions bought with this payment order; empty for legacy rows without the order id. */
+    @Transactional(readOnly = true)
+    public List<Long> findPurchasedSubscriptionIds(String provider, String orderId) {
+        List<Long> ids = provider == null || provider.isBlank()
+                ? List.of() : subscriptionRepository.findIdsByPurchasePayment(provider, orderId);
+        return ids.isEmpty() ? subscriptionRepository.findIdsByPurchasePaymentOrderId(orderId) : ids;
+    }
+
     @Transactional
     public void revokeCampaignBonusForRefund(Long subscriptionId, Long userId) {
         if (subscriptionId != null && subscriptionId > 0) {
@@ -957,6 +966,34 @@ public class UserSubscriptionService {
         subscriptionRepository.save(subscription);
         log.info("Admin revoked subscription {} for user {}", subscription.getSubscriptionId(), userId);
         subscriptionEventPublisher.publishSubscriptionEvent(userId, "REVOKED", subscription.getSubscriptionId());
+    }
+
+    /**
+     * Full refund of a purchase: cancels only the subscription bought with that order.
+     * Safe to repeat; returns the matching ids even when they are already closed, so a
+     * redelivered event can finish the caller's remaining refund steps.
+     */
+    @Transactional
+    public List<Long> cancelForRefundedPurchase(String provider, String orderId) {
+        List<Long> ids = subscriptionRepository.findIdsByPurchasePayment(provider, orderId);
+        for (Long id : ids) {
+            // Runs in its own transaction and locks the row, so it must come before our lock.
+            freezeFinalizeService.terminateActive(id, "PAYMENT_REFUND_CANCEL");
+            Subscription sub = subscriptionRepository.findByIdForUpdate(id).orElse(null);
+            // FINISHED is cancelled too: restoring a reserved visit would make it ACTIVE again.
+            if (sub == null || List.of("CANCELLED", "EXPIRED").contains(sub.getStatus())) {
+                continue;
+            }
+            revokeCampaignBonusForRefund(id, null);
+            sub.setStatus("CANCELLED");
+            sub.setAutoPaymentEnabled(false);
+            sub.setFrozenAt(null);
+            sub.setUnfreezesAt(null);
+            subscriptionRepository.save(sub);
+            subscriptionEventPublisher.publishSubscriptionEvent(sub.getUserId(), "CANCELLED", id);
+            log.info("Cancelled subscription {} after full refund of {} order {}", id, provider, orderId);
+        }
+        return ids;
     }
 
     @Transactional
@@ -1068,10 +1105,15 @@ public class UserSubscriptionService {
                     // Bitmiş = users whose membership ended and who do not currently hold
                     // ACTIVE/FROZEN. Renewal finishes the old row and creates a new ACTIVE one —
                     // without this exclusion those users appear in both Bitmiş and Aktiv.
-                    whereClauses.add("s.status IN ('FINISHED', 'EXPIRED', 'CANCELLED')");
+                    // An ACTIVE row past its end counts as ended too: the hourly expiry job may not
+                    // have run yet, and the ACTIVE filter above already leaves it out.
+                    whereClauses.add("(s.status IN ('FINISHED', 'EXPIRED', 'CANCELLED') "
+                            + "OR (s.status = 'ACTIVE' AND s.endAt IS NOT NULL AND s.endAt <= :now))");
                     whereClauses.add(
                             "NOT EXISTS (SELECT 1 FROM Subscription s2 WHERE s2.userId = s.userId "
-                                    + "AND s2.status IN ('ACTIVE', 'FROZEN'))");
+                                    + "AND (s2.status = 'FROZEN' OR (s2.status = 'ACTIVE' "
+                                    + "AND (s2.endAt IS NULL OR s2.endAt > :now))))");
+                    parameters.put("now", now);
                     break;
                 case "LAST_7_DAYS":
                     whereClauses.add("s.status IN ('ACTIVE', 'FROZEN')");
@@ -1079,14 +1121,15 @@ public class UserSubscriptionService {
                     parameters.put("now", now);
                     parameters.put("endAtLimit", now.plusDays(7));
                     break;
-                case "CHANGED":
-                    whereClauses.add("s.isUpgraded = true");
-                    break;
             }
-        } else {
-            if ("FINISH_DATE_ASC".equalsIgnoreCase(sortBy) || "FINISH_DATE_DESC".equalsIgnoreCase(sortBy)) {
-                whereClauses.add("s.status IN ('ACTIVE', 'FROZEN')");
-            }
+        } else if (request.getPackageId() != 0 || request.getDurationMonths() != 0) {
+            // Picking a plan or a duration means "who holds it now": active (and not past its end) or frozen.
+            // Ended rows only show when the admin asks for them with a status filter (e.g. Bitmiş).
+            whereClauses.add("((s.status = 'ACTIVE' AND s.startAt <= :now AND (s.endAt IS NULL OR s.endAt > :now)) "
+                    + "OR s.status = 'FROZEN')");
+            parameters.put("now", LocalDateTime.now());
+        } else if ("FINISH_DATE_ASC".equalsIgnoreCase(sortBy) || "FINISH_DATE_DESC".equalsIgnoreCase(sortBy)) {
+            whereClauses.add("s.status IN ('ACTIVE', 'FROZEN')");
         }
 
         if (!whereClauses.isEmpty()) {

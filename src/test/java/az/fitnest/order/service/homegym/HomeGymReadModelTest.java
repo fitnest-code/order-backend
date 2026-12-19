@@ -65,6 +65,7 @@ class HomeGymReadModelTest {
     @Mock private ObjectMapper objectMapper;
     @Mock private SubscriptionPackageRepository packageRepository;
     @Mock private HomeGymLimits homeGymLimits;
+    @Mock private az.fitnest.order.client.UserGrpcClient userClient;
 
     @InjectMocks private HomeGymService service;
 
@@ -332,6 +333,30 @@ class HomeGymReadModelTest {
 
     private static OffsetDateTime offset(LocalDateTime value) {
         return value == null ? null : value.atZone(HomeGymPeriodCalculator.BAKU).toOffsetDateTime();
+    }
+
+    @Test
+    void adminHistoryNamesTheAdminInOneBatchAndCustomersSeeNoActor() {
+        when(subscriptionRepository.findById(5L)).thenReturn(Optional.of(subscription(EntryMode.HOME_GYM)));
+        SubscriptionHomeGym byAdmin = SubscriptionHomeGym.builder().id(2L).subscriptionId(5L).userId(9L).gymId(100L)
+                .status(HomeGymStatus.ACTIVE).source(az.fitnest.order.model.enums.HomeGymSource.ADMIN)
+                .selectedAt(LocalDateTime.of(2026, 10, 7, 10, 0)).selectedBy(77L).build();
+        SubscriptionHomeGym byCustomer = SubscriptionHomeGym.builder().id(1L).subscriptionId(5L).userId(9L).gymId(100L)
+                .status(HomeGymStatus.CHANGED).source(az.fitnest.order.model.enums.HomeGymSource.FIRST_QR)
+                .selectedAt(LocalDateTime.of(2026, 10, 6, 10, 0)).build();
+        when(homeGymRepository.findBySubscriptionIdOrderBySelectedAtDesc(5L)).thenReturn(List.of(byAdmin, byCustomer));
+        when(userClient.fullNames(java.util.Set.of(77L))).thenReturn(Map.of(77L, "Aysel Mammadova"));
+
+        var admin = service.getHistory(null, 5L, true);
+        assertEquals(77L, admin.get(0).selectedBy());
+        assertEquals("Aysel Mammadova", admin.get(0).selectedByName());
+        assertNull(admin.get(1).selectedBy());
+        assertNull(admin.get(1).selectedByName());
+
+        var customer = service.getHistory(9L, 5L, false);
+        assertNull(customer.get(0).selectedBy());
+        assertNull(customer.get(0).selectedByName());
+        verify(userClient, org.mockito.Mockito.times(1)).fullNames(any());
     }
 
     private static Subscription subscription(EntryMode entryMode) {

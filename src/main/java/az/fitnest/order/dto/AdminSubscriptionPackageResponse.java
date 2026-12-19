@@ -25,6 +25,10 @@ public record AdminSubscriptionPackageResponse(
     @JsonProperty("benefits")
     List<String> benefits,
 
+    /** Icon key per benefit, same order as {@code benefits}; null where none was chosen. */
+    @JsonProperty("benefit_icons")
+    List<String> benefitIcons,
+
     @JsonProperty("duration_options")
     List<AdminPackageOptionResponse> durationOptions
 ) {

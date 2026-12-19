@@ -1,5 +1,7 @@
 package az.fitnest.order.service.visithistory;
 
+import az.fitnest.order.util.SqlValues;
+
 import az.fitnest.order.client.CatalogServiceGrpcClient;
 import az.fitnest.order.config.HomeGymLimits;
 import az.fitnest.order.dto.visithistory.VisitHistoryQuery;
@@ -300,15 +302,9 @@ public class VisitHistoryService {
 
         int homeLimit = limits.homeGymMonthlyLimit();
         int standardLimit = limits.effectiveMonthlyLimit(current.getTotalLimit());
-        boolean generalFirst = homeGymLimits.generalLimitFirst();
         int used;
         int limit;
-        if (generalFirst) {
-            // The general limit comes first in every mode; the home-gym 30 is reported in homeGym.
-            limit = mode == EntryMode.HOME_GYM
-                    ? Math.min(standardLimit, limits.standardMonthlyLimit()) : standardLimit;
-            used = (int) Math.min(homeVisits + standardVisits, limit);
-        } else if (mode == EntryMode.HOME_GYM) {
+        if (mode == EntryMode.HOME_GYM) {
             used = (int) homeVisits;
             limit = homeLimit;
         } else if (current.usedLimit() != null) {
@@ -375,7 +371,6 @@ public class VisitHistoryService {
         }
 
         HomeGymLimits.Snapshot limits = homeGymLimits.snapshot();
-        boolean generalFirst = homeGymLimits.generalLimitFirst();
         int homeLimit = limits.homeGymMonthlyLimit();
         for (CounterKey key : periods.keySet()) {
             Subscription subscription = subscriptions.get(key.subscriptionId());
@@ -386,11 +381,8 @@ public class VisitHistoryService {
             for (GymVisit visit : gymVisitRepository.findCountableForCounter(
                     key.subscriptionId(), key.periodStart())) {
                 total++;
-                boolean atHome = visit.getEntryType() == VisitEntryType.HOME_UNLIMITED;
-                if (atHome) {
+                if (visit.getEntryType() == VisitEntryType.HOME_UNLIMITED) {
                     home++;
-                }
-                if (atHome && !(generalFirst && total <= Math.min(standardLimit, limits.standardMonthlyLimit()))) {
                     counters.put(visit.getId(),
                             new VisitHistoryResponse.CounterAfter((int) home, homeLimit));
                 } else {
@@ -477,7 +469,7 @@ public class VisitHistoryService {
             }
             Long gymId = ((Number) row[0]).longValue();
             String name = String.valueOf(row[1]);
-            LocalDateTime at = row[2] instanceof LocalDateTime value ? value : null;
+            LocalDateTime at = SqlValues.dateTime(row[2]);
             NameAt current = target.get(gymId);
             if (current == null || (at != null && (current.at() == null || at.isAfter(current.at())))) {
                 target.put(gymId, new NameAt(name, at));

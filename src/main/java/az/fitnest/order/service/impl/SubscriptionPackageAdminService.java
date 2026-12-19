@@ -1,5 +1,6 @@
 package az.fitnest.order.service.impl;
 
+import az.fitnest.order.util.SubscriptionTier;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
 import az.fitnest.order.dto.PackageOptionEntityDto;
 import az.fitnest.order.dto.SubscriptionPackageWithOptionsRequest;
@@ -142,6 +143,10 @@ public class SubscriptionPackageAdminService {
                         .toList() :
                 List.of();
 
+        List<String> benefitIcons = pkg.getBenefits() != null
+                ? pkg.getBenefits().stream().map(az.fitnest.order.model.entity.PlanBenefit::getIcon).toList()
+                : List.of();
+
         return az.fitnest.order.dto.AdminSubscriptionPackageResponse.builder()
                 .packageId(pkg.getId())
                 .name(pkg.getName())
@@ -149,19 +154,18 @@ public class SubscriptionPackageAdminService {
                 .sortOrder(pkg.getSortOrder())
                 .entryLimit(pkg.getEntryLimit())
                 .benefits(localizedBenefits)
+                .benefitIcons(benefitIcons)
                 .durationOptions(options)
                 .build();
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void addPackageWithOptions(SubscriptionPackageWithOptionsRequest request) {
-        List<String> allowedNames = List.of("Bronze", "Silver", "Gold", "Platinum");
-        if (request.name() == null || request.name().isBlank() || !allowedNames.contains(request.name())) {
-            throw new az.fitnest.order.exception.BadRequestException("error.invalid_package_name");
-        }
+        SubscriptionTier tier = tierOf(request.name());
+        // One plan per tier: "GOLD" or "Золото" updates the Gold plan instead of adding a second one.
         SubscriptionPackage pkg = packageRepository.findAllWithOptions().stream()
-            .filter(p -> p.getName().equals(request.name()))
+            .filter(p -> SubscriptionTier.fromName(p.getName()).orElse(null) == tier)
             .findFirst()
             .orElse(null);
 
@@ -180,18 +184,7 @@ public class SubscriptionPackageAdminService {
         }
 
         pkg.setEntryLimit(request.entryLimit());
-        pkg.getBenefits().clear();
-        if (request.benefits() != null) {
-            java.util.Set<String> uniqueDescriptions = new java.util.HashSet<>();
-            for (az.fitnest.order.model.entity.PlanBenefit b : request.benefits()) {
-                if (b != null && b.getDescription() != null && !b.getDescription().isBlank()) {
-                    String trimmed = b.getDescription().trim();
-                    if (uniqueDescriptions.add(trimmed.toLowerCase())) {
-                        pkg.getBenefits().add(new az.fitnest.order.model.entity.PlanBenefit(trimmed));
-                    }
-                }
-            }
-        }
+        replaceBenefits(pkg, request.benefits());
 
         if (request.options() != null) {
             java.util.Set<Integer> seenDurations = new java.util.HashSet<>();
@@ -238,12 +231,9 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public Long createPackage(String name, String currency, BillingPeriod billingPeriod, Boolean isActive) {
-        List<String> allowedNames = List.of("Bronze", "Silver", "Gold", "Platinum");
-        if (name == null || name.isBlank() || !allowedNames.contains(name)) {
-            throw new az.fitnest.order.exception.BadRequestException("error.invalid_package_name");
-        }
+        requireFreeTier(tierOf(name), null);
         SubscriptionPackage pkg = new SubscriptionPackage();
         pkg.setName(name);
         pkg.setCurrency(currency != null ? currency : "AZN");
@@ -255,13 +245,10 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void updatePackageWithOptions(Long packageId, SubscriptionPackageWithOptionsRequest request) {
         cleanupStaleOptionBenefitsTable();
-        List<String> allowedNames = List.of("Bronze", "Silver", "Gold", "Platinum");
-        if (request.name() == null || request.name().isBlank() || !allowedNames.contains(request.name())) {
-            throw new az.fitnest.order.exception.BadRequestException("error.invalid_package_name");
-        }
+        requireFreeTier(tierOf(request.name()), packageId);
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
 
@@ -272,18 +259,7 @@ public class SubscriptionPackageAdminService {
         pkg.setSortOrder(request.sortOrder() != null ? request.sortOrder() : pkg.getSortOrder());
         pkg.setEntryLimit(request.entryLimit());
         
-        pkg.getBenefits().clear();
-        if (request.benefits() != null) {
-            java.util.Set<String> uniqueDescriptions = new java.util.HashSet<>();
-            for (az.fitnest.order.model.entity.PlanBenefit b : request.benefits()) {
-                if (b != null && b.getDescription() != null && !b.getDescription().isBlank()) {
-                    String trimmed = b.getDescription().trim();
-                    if (uniqueDescriptions.add(trimmed.toLowerCase())) {
-                        pkg.getBenefits().add(new az.fitnest.order.model.entity.PlanBenefit(trimmed));
-                    }
-                }
-            }
-        }
+        replaceBenefits(pkg, request.benefits());
 
         if (request.options() != null) {
             java.util.Set<Integer> seenDurations = new java.util.HashSet<>();
@@ -328,7 +304,7 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public Long addOptionToPackage(Long packageId, az.fitnest.order.dto.PackageOptionEntityDto dto) {
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
@@ -357,7 +333,7 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void deletePackageById(Long packageId) {
         cleanupStaleOptionBenefitsTable();
         SubscriptionPackage pkg = packageRepository.findById(packageId)
@@ -366,14 +342,14 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void deleteAllPackages() {
         cleanupStaleOptionBenefitsTable();
         packageRepository.deleteAll();
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void deleteOptionById(Long packageId, Long optionId) {
         cleanupStaleOptionBenefitsTable();
         SubscriptionPackage pkg = packageRepository.findById(packageId)
@@ -383,7 +359,7 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void deleteAllOptionsByPackageId(Long packageId) {
         cleanupStaleOptionBenefitsTable();
         SubscriptionPackage pkg = packageRepository.findById(packageId)
@@ -393,7 +369,7 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void updateOptionStatus(Long packageId, Long optionId, boolean isActive) {
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
@@ -406,7 +382,7 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void updatePackageStatus(Long packageId, boolean isActive) {
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
@@ -415,7 +391,7 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void updateOption(Long packageId, Long optionId, az.fitnest.order.dto.PackageOptionEntityDto dto) {
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
@@ -437,7 +413,7 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void addBenefit(Long packageId, String description) {
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
@@ -453,11 +429,46 @@ public class SubscriptionPackageAdminService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(value = {"subscription-packages-paged", "subscription-packages-all", "subscription-package-options", "subscription-package-names", "subscription-packages-public"}, allEntries = true)
+    @EvictPackageCaches
     public void deleteBenefit(Long packageId, String description) {
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
         pkg.getBenefits().removeIf(b -> b.getDescription().equals(description));
         packageRepository.save(pkg);
+    }
+
+    // A built-in icon key, or an icon the admin uploaded (catalog stores it; only its stream address is kept).
+    private static final java.util.regex.Pattern ICON_KEY = java.util.regex.Pattern.compile("[a-z0-9-]{1,40}|/api/v1/media/stream/[0-9]{1,19}");
+
+    /** Replaces the plan's services: trimmed, no blanks, no case-insensitive repeats; any other icon value is dropped. */
+    static void replaceBenefits(SubscriptionPackage pkg, List<az.fitnest.order.model.entity.PlanBenefit> benefits) {
+        pkg.getBenefits().clear();
+        if (benefits == null) {
+            return;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (az.fitnest.order.model.entity.PlanBenefit b : benefits) {
+            if (b == null || b.getDescription() == null || b.getDescription().isBlank()) {
+                continue;
+            }
+            String text = b.getDescription().trim();
+            if (seen.add(text.toLowerCase())) {
+                String icon = b.getIcon() != null && ICON_KEY.matcher(b.getIcon()).matches() ? b.getIcon() : null;
+                pkg.getBenefits().add(new az.fitnest.order.model.entity.PlanBenefit(text, icon));
+            }
+        }
+    }
+
+    /** The tier a plan name stands for (any language or case); anything else is not a plan name. */
+    private static SubscriptionTier tierOf(String name) {
+        return SubscriptionTier.fromName(name)
+                .orElseThrow(() -> new az.fitnest.order.exception.BadRequestException("error.invalid_package_name"));
+    }
+
+    /** Tier order comes from the names, so two plans may not share a tier. */
+    private void requireFreeTier(SubscriptionTier tier, Long ownId) {
+        boolean taken = packageRepository.findAll().stream()
+                .anyMatch(p -> !p.getId().equals(ownId) && SubscriptionTier.fromName(p.getName()).orElse(null) == tier);
+        if (taken) throw new az.fitnest.order.exception.BadRequestException("error.duplicate_package_tier");
     }
 }

@@ -29,5 +29,7 @@ public record DashboardSubscriptionSummaryResponse(
         List<Double> renewedSparkline,
         List<DashboardPackageCard> packageCards,
         String dateFrom,
-        String dateTo
+        String dateTo,
+        /** Customers with a subscription ending within 7 days of each day. */
+        List<Double> expiringSparkline
 ) {}

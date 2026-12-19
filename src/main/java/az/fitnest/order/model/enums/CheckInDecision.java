@@ -8,6 +8,8 @@ public enum CheckInDecision {
     ENTERED_STANDARD,
     ENTERED_OFFER_HOME_GYM,
     CONFIRMATION_REQUIRED,
+    /** A subcategory was picked at the home gym: entering it drops the home gym, so the user must confirm. */
+    HOME_GYM_CONFIRMATION_REQUIRED,
     OTHER_GYMS_LOCKED,
     VISIT_LIMIT_EXCEEDED,
     /** R21: the home gym already had its one visit of the Baku calendar day. */

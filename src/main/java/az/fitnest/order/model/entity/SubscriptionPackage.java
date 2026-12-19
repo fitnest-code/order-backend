@@ -1,5 +1,6 @@
 package az.fitnest.order.model.entity;
 
+import az.fitnest.order.landing.LandingChangeListener;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.List;
 
 @Entity
+@EntityListeners(LandingChangeListener.class)
 @Table(name = "subscription_packages")
 @Getter
 @Setter

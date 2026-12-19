@@ -92,11 +92,26 @@ public class PromoOrderService {
      */
     @Transactional
     public void redeemPromo(String orderId, String paymentId,
-                            BigDecimal baseAmount, BigDecimal discountAmount, BigDecimal finalAmount) {
+                            BigDecimal baseAmount, BigDecimal discountAmount, BigDecimal finalAmount,
+                            UUID promoCampaignId, Long userId) {
         if (orderId == null) return;
         List<PromoGrant> grants = grantRepository.findByAnyOrderId(orderId);
         for (PromoGrant g : grants) {
             grantService.redeem(g.getId(), orderId, paymentId, baseAmount, discountAmount, finalAmount);
+        }
+        if (!grants.isEmpty() || promoCampaignId == null || userId == null) return;
+        // Reservation expired before the payment landed: the order's own promo snapshot still identifies the grant.
+        PromoGrant grant = grantRepository.findByCampaignIdAndUserIdWithLock(promoCampaignId, userId).orElse(null);
+        if (grant == null) {
+            log.error("PROMO REVIEW: paid order {} used promo campaign {} but user {} has no grant", orderId, promoCampaignId, userId);
+        } else if (grant.getStatus() == PromoGrantStatus.REDEEMED) {
+            if (!orderId.equals(grant.getRedeemedOrderId())) {
+                log.error("PROMO REVIEW: paid order {} used promo campaign {} already redeemed by order {} (user {}, payment {})",
+                        orderId, promoCampaignId, grant.getRedeemedOrderId(), userId, paymentId);
+            }
+        } else {
+            grantService.redeem(grant.getId(), orderId, paymentId, baseAmount, discountAmount, finalAmount);
+            log.warn("Redeemed promo grant {} for order {} after its reservation had expired", grant.getId(), orderId);
         }
     }
 

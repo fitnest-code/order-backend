@@ -64,7 +64,7 @@ spring:
     open-in-view: false
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
+        dialect: az.fitnest.order.config.TimestamptzDialect
         format_sql: false
         jdbc:
           batch_size: 50
@@ -224,8 +224,18 @@ grpc:
     notifications-backend:
       address: ${NOTIFICATIONS_BACKEND_GRPC_ADDRESS:dns:///notifications-backend:9090}
       negotiation-type: plaintext
+    user-backend:
+      address: ${USER_BACKEND_GRPC_ADDRESS:dns:///user-backend:9090}
+      negotiation-type: plaintext
 
 # Promo code campaign module
+fitnest:
+  campaigns:
+    bakcell:
+      promo-code: BAKCELL20
+      plan-campaign-code: BAKCELL_PLANS
+      phone-prefixes: "55,99"
+
 promo:
   # HMAC key for phone hashing (PII protection). In production inject via Vault.
   hmac:

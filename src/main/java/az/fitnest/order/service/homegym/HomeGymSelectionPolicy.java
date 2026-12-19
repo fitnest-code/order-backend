@@ -1,6 +1,8 @@
 package az.fitnest.order.service.homegym;
 
+import az.fitnest.order.model.enums.HomeGymStatus;
 import az.fitnest.order.repository.GymVisitRepository;
+import az.fitnest.order.repository.SubscriptionHomeGymRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -14,13 +16,15 @@ import java.util.Map;
  * <p>When no home gym is active the subscriber may only select one while the current
  * subscription month either has no visits at all (any eligible gym) or has all of its
  * visits at a single gym (only that gym, R19). Visits at two or more gyms close the
- * selection until the next subscription month.
+ * selection until the next subscription month. So does a confirmed switch to standard mode:
+ * a subcategory switch (SCRUM-237) leaves all visits at one gym, which alone would reopen it.
  */
 @Component
 @RequiredArgsConstructor
 public class HomeGymSelectionPolicy {
 
     public static final String MULTIPLE_GYMS_THIS_PERIOD = "MULTIPLE_GYMS_THIS_PERIOD";
+    public static final String HOME_GYM_REMOVED_THIS_PERIOD = "HOME_GYM_REMOVED_THIS_PERIOD";
 
     /**
      * @param open            selection is possible in this subscription month
@@ -48,6 +52,7 @@ public class HomeGymSelectionPolicy {
     }
 
     private final GymVisitRepository gymVisitRepository;
+    private final SubscriptionHomeGymRepository homeGymRepository;
 
     public SelectionState evaluate(Long subscriptionId, LocalDate periodStart) {
         Map<Long, Long> byGym = new LinkedHashMap<>();
@@ -63,6 +68,10 @@ public class HomeGymSelectionPolicy {
         }
         if (byGym.size() > 1) {
             return new SelectionState(false, MULTIPLE_GYMS_THIS_PERIOD, null, 0, total, byGym);
+        }
+        if (homeGymRepository.existsBySubscriptionIdAndStatusAndEndedAtGreaterThanEqual(
+                subscriptionId, HomeGymStatus.REMOVED_BY_SWITCH, periodStart.atStartOfDay())) {
+            return new SelectionState(false, HOME_GYM_REMOVED_THIS_PERIOD, null, 0, total, byGym);
         }
         if (byGym.size() == 1) {
             Map.Entry<Long, Long> only = byGym.entrySet().iterator().next();

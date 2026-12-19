@@ -20,6 +20,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Slf4j
 @RequestMapping("/api/v1/admin/promo-campaigns/{campaignId}/audience")
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
 @Tag(name = "Promo Audience (Admin)", description = "Audience uploads for promo campaigns")
 public class PromoAudienceAdminController {
 

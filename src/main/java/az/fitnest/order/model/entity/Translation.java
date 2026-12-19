@@ -1,5 +1,6 @@
 package az.fitnest.order.model.entity;
 
+import az.fitnest.order.landing.LandingChangeListener;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -7,6 +8,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 @Entity
+@EntityListeners(LandingChangeListener.class)
 @Table(name = "translations", indexes = {
         @Index(name = "idx_translations_order_entity", columnList = "entity_type, entity_id, language_code, field_name")
 }, uniqueConstraints = {

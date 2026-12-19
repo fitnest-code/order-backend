@@ -1,6 +1,5 @@
 package az.fitnest.order;
 
-import jakarta.annotation.PostConstruct;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
@@ -21,12 +20,10 @@ import java.util.TimeZone;
 @org.springframework.scheduling.annotation.EnableAsync
 public class OrderServiceApplication {
 
-    @PostConstruct
-    public void init() {
-        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Baku"));
-    }
 
     public static void main(String[] args) {
+        // before Spring: pgjdbc copies the JVM zone into every DB session (day grouping, timestamptz)
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Baku"));
         SpringApplication.run(OrderServiceApplication.class, args);
     }
 }

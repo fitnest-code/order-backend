@@ -130,6 +130,22 @@ class DashboardSubscriptionServiceTest {
     }
 
     @Test
+    void countsCustomersEndingWithinSevenDaysOfEachDay() {
+        when(subscriptionRepository.findEndingBetween(any(), any(), any())).thenReturn(List.<Object[]>of(
+                new Object[]{1L, LocalDateTime.of(2026, 11, 1, 0, 0), LocalDateTime.of(2026, 11, 15, 12, 0)},
+                // Same customer twice: counted once.
+                new Object[]{1L, LocalDateTime.of(2026, 11, 2, 0, 0), LocalDateTime.of(2026, 11, 16, 0, 0)},
+                // Starts on the 12th, so not counted before it.
+                new Object[]{2L, LocalDateTime.of(2026, 11, 12, 10, 0), LocalDateTime.of(2026, 11, 18, 0, 0)},
+                // Ends more than 7 days after every day in the range.
+                new Object[]{3L, LocalDateTime.of(2026, 10, 1, 0, 0), LocalDateTime.of(2026, 11, 25, 0, 0)}));
+
+        DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO, Set.of());
+
+        assertEquals(List.of(1.0, 1.0, 2.0, 2.0, 2.0), res.expiringSparkline());
+    }
+
+    @Test
     void countsFrozenSubscriptionsAtTheEndOfEachDay() {
         when(subscriptionRepository.countByStatusPerPackage(eq("FROZEN"), any()))
                 .thenReturn(List.<Object[]>of(new Object[]{1L, 1L}));

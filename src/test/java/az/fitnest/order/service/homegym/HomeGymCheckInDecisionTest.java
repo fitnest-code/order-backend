@@ -1,5 +1,6 @@
 package az.fitnest.order.service.homegym;
 
+import az.fitnest.order.client.CatalogServiceGrpcClient;
 import az.fitnest.order.config.HomeGymLimits;
 import az.fitnest.order.dto.homegym.HomeGymCheckInContext;
 import az.fitnest.order.dto.homegym.HomeGymCheckInResult;
@@ -71,6 +72,7 @@ class HomeGymCheckInDecisionTest {
     @Mock private SubscriptionEventPublisher eventPublisher;
     @Mock private HomeGymLimits homeGymLimits;
     @Mock private VisitAttemptRecorder attemptRecorder;
+    @Mock private CatalogServiceGrpcClient catalogClient;
 
     @InjectMocks private HomeGymCheckInService service;
 
@@ -263,6 +265,208 @@ class HomeGymCheckInDecisionTest {
         assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
         assertEquals(EntryMode.HOME_GYM, subscription.getEntryMode());
         verifyNoInteractions(confirmationTokenRepository);
+    }
+
+    @Test
+    void withGeneralLimitFirstAnotherGymAsksForConfirmation() {
+        when(homeGymLimits.generalLimitFirst()).thenReturn(true);
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = activeHomeGym();
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertEquals(CheckInDecision.CONFIRMATION_REQUIRED, result.decision());
+        assertEquals(SWITCH, result.confirmationType());
+        assertTrue(result.confirmationToken().startsWith("c-"));
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        verify(gymVisitRepository, never()).save(any(GymVisit.class));
+    }
+
+    @Test
+    void withGeneralLimitFirstAConfirmedSwitchRemovesTheHomeGym() {
+        when(homeGymLimits.generalLimitFirst()).thenReturn(true);
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setRemainingLimit(10);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = activeHomeGym();
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));
+        when(confirmationTokenRepository.findByTokenAndUsedAtIsNull(TOKEN)).thenReturn(Optional.of(
+                HomeGymConfirmationToken.builder().token(TOKEN).userId(9L).subscriptionId(5L).targetGymId(200L)
+                        .confirmationType(az.fitnest.order.model.enums.ConfirmationType.SWITCH_TO_STANDARD)
+                        .createdAt(NOW.minusMinutes(1)).expiresAt(NOW.plusMinutes(4)).build()));
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, SWITCH, TOKEN));
+
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(HomeGymStatus.REMOVED_BY_SWITCH, active.getStatus());
+        assertEquals(EntryMode.STANDARD, subscription.getEntryMode());
+        assertEquals(9, subscription.getRemainingLimit());
+    }
+
+    // ------------------------------------------------------------------
+    // SCRUM-237: subcategory picked at the home gym
+    // ------------------------------------------------------------------
+
+    @Test
+    void subcategoryAtTheHomeGymAsksForConfirmationAndChangesNothing() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setRemainingLimit(12);
+        subscription.setTotalLimit(144); // 12-month plan: the sheet still shows 5 / 12
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = givenHomeVisits(5L);
+
+        HomeGymCheckInResult result = service.checkIn(subcategoryContext(false, null, null));
+
+        assertEquals(12, result.standardVisitsLimit());
+        assertEquals(5, result.homeVisitsThisPeriod());
+
+        assertFalse(result.success());
+        assertEquals(CheckInDecision.HOME_GYM_CONFIRMATION_REQUIRED, result.decision());
+        assertEquals("home_gym.subcategory_warning", result.messageKey());
+        assertEquals(SWITCH, result.confirmationType());
+        assertTrue(result.confirmationToken().startsWith("c-"));
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        assertEquals(EntryMode.HOME_GYM, subscription.getEntryMode());
+        assertEquals(12, subscription.getRemainingLimit());
+        verify(gymVisitRepository, never()).save(any(GymVisit.class));
+    }
+
+    @Test
+    void confirmedSubcategoryDropsTheHomeGymAndCountsAsStandard() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setRemainingLimit(12);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = givenHomeVisits(5L);
+        when(confirmationTokenRepository.findByTokenAndUsedAtIsNull(TOKEN)).thenReturn(Optional.of(
+                HomeGymConfirmationToken.builder().token(TOKEN).userId(9L).subscriptionId(5L).targetGymId(100L)
+                        .confirmationType(az.fitnest.order.model.enums.ConfirmationType.SWITCH_TO_STANDARD)
+                        .createdAt(NOW.minusMinutes(1)).expiresAt(NOW.plusMinutes(4)).build()));
+
+        HomeGymCheckInResult result = service.checkIn(subcategoryContext(false, SWITCH, TOKEN));
+
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(6, result.standardVisitsUsed());
+        assertEquals(HomeGymStatus.REMOVED_BY_SWITCH, active.getStatus());
+        assertEquals(EntryMode.STANDARD, subscription.getEntryMode());
+        // 5 home visits + this one now count against the 12.
+        assertEquals(6, subscription.getRemainingLimit());
+        verify(gymVisitRepository).save(org.mockito.ArgumentMatchers.argThat((GymVisit visit) ->
+                visit.getEntryType() == VisitEntryType.STANDARD && visit.getSubcategory()
+                        && new java.math.BigDecimal("7").equals(visit.getSinglePrice())));
+    }
+
+    @Test
+    void subcategoryAtTheHomeGymIsRejectedOnceTheStandardLimitIsUsed() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = givenHomeVisits(12L);
+
+        HomeGymCheckInResult result = service.checkIn(subcategoryContext(false, null, null));
+
+        assertEquals(CheckInDecision.VISIT_LIMIT_EXCEEDED, result.decision());
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        verifyNoInteractions(confirmationTokenRepository);
+    }
+
+    @Test
+    void reservedSubcategoryAtTheHomeGymIsAStandardVisitAndKeepsTheHomeGym() {
+        Subscription subscription = subscription(EntryMode.HOME_GYM);
+        subscription.setFrozenSessions(1);
+        givenLockedSubscription(subscription);
+        SubscriptionHomeGym active = givenHomeVisits(5L);
+
+        HomeGymCheckInResult result = service.checkIn(subcategoryContext(true, null, null));
+
+        assertEquals(CheckInDecision.ENTERED_STANDARD, result.decision());
+        assertEquals(HomeGymStatus.ACTIVE, active.getStatus());
+        verifyNoInteractions(confirmationTokenRepository);
+    }
+
+    @Test
+    void aScanIdCannotBeReplayedWithAnotherCategory() {
+        String scanId = "7b0f7c1e-3c55-4a3e-9d2b-0c6f5b1a2d3e";
+        givenLockedSubscription(subscription(EntryMode.STANDARD));
+        when(gymVisitRepository.findFirstBySubscriptionIdAndQrScanIdOrderByCheckedInAtDesc(5L, scanId))
+                .thenReturn(Optional.of(GymVisit.builder().id(1L).gymId(100L).categoryId(7L)
+                        .entryType(VisitEntryType.STANDARD).build()));
+
+        HomeGymCheckInResult result = service.checkIn(new HomeGymCheckInContext(9L, 100L, false, null, null,
+                null, null, null, null, scanId, null, 42L, true));
+
+        assertEquals(CheckInDecision.QR_SCAN_CONFLICT, result.decision());
+        verify(gymVisitRepository, never()).save(any(GymVisit.class));
+    }
+
+    @Test
+    void successShowsTheMonthlyLimitOfAMultiMonthPlan() {
+        Subscription subscription = subscription(EntryMode.STANDARD);
+        subscription.setTotalLimit(144);
+        subscription.setRemainingLimit(100);
+        givenLockedSubscription(subscription);
+        // 13th visit of the month: still allowed by the 144-visit plan.
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.STANDARD)).thenReturn(12L);
+
+        HomeGymCheckInResult result = service.checkIn(context(200L, null, null));
+
+        assertTrue(result.success());
+        assertEquals(12, result.standardVisitsLimit());
+    }
+
+    @Test
+    void zoneCanBeChangedOnceRightAfterTheEntry() {
+        givenLockedSubscription(subscription(EntryMode.STANDARD));
+        GymVisit visit = givenVisit(NOW.minusSeconds(8), VisitEntryType.STANDARD, null);
+
+        assertNull(changeZone());
+        assertEquals(42L, visit.getCategoryId());
+        assertTrue(visit.getSubcategory());
+        assertEquals(0, new java.math.BigDecimal("7").compareTo(visit.getSinglePrice()));
+        assertEquals("CORRECTION_ALREADY_USED", changeZone());
+    }
+
+    @Test
+    void zoneChangeIsRefusedWhenLateOrWhenTheHomeGymIsInvolved() {
+        givenLockedSubscription(subscription(EntryMode.STANDARD));
+
+        givenVisit(NOW.minusSeconds(31), VisitEntryType.STANDARD, null);
+        assertEquals("CORRECTION_WINDOW_EXPIRED", changeZone());
+        givenVisit(NOW, VisitEntryType.HOME_UNLIMITED, 200L);
+        assertEquals("CORRECTION_NOT_ALLOWED", changeZone());
+        // A confirmed switch away from this gym's bonus.
+        givenVisit(NOW, VisitEntryType.STANDARD, 200L);
+        assertEquals("CORRECTION_NOT_ALLOWED", changeZone());
+        givenVisit(NOW, VisitEntryType.STANDARD, null).setUserId(999L);
+        assertEquals("ENTRY_NOT_FOUND", changeZone());
+    }
+
+    private String changeZone() {
+        return service.changeCategory(9L, 200L, 55L, 42L, true,
+                new java.math.BigDecimal("7.0"), java.math.BigDecimal.ZERO);
+    }
+
+    private GymVisit givenVisit(LocalDateTime at, VisitEntryType type, Long homeGymId) {
+        GymVisit visit = GymVisit.builder().id(55L).userId(9L).gymId(200L).subscriptionId(5L)
+                .checkedInAt(at).entryType(type).homeGymId(homeGymId).categoryId(1L).build();
+        when(gymVisitRepository.findById(55L)).thenReturn(Optional.of(visit));
+        return visit;
+    }
+
+    private SubscriptionHomeGym givenHomeVisits(long count) {
+        SubscriptionHomeGym active = activeHomeGym();
+        when(homeGymRepository.findActiveForUpdate(5L)).thenReturn(Optional.of(active));
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndTypeAndGym(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED, 100L)).thenReturn(count);
+        when(gymVisitRepository.countCountableBySubscriptionAndPeriodAndType(
+                5L, PERIOD_START, VisitEntryType.HOME_UNLIMITED)).thenReturn(count);
+        return active;
+    }
+
+    private static HomeGymCheckInContext subcategoryContext(boolean frozen, String confirmation, String token) {
+        return new HomeGymCheckInContext(9L, 100L, frozen, confirmation, token, null, null,
+                new java.math.BigDecimal("7"), null, null, null, 42L, true);
     }
 
     // ------------------------------------------------------------------

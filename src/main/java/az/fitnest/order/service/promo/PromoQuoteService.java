@@ -1,5 +1,6 @@
 package az.fitnest.order.service.promo;
 
+import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.dto.promo.*;
 import az.fitnest.order.exception.BadRequestException;
 import az.fitnest.order.exception.ResourceNotFoundException;
@@ -61,7 +62,7 @@ public class PromoQuoteService {
                 .filter(o -> o.getId().equals(optionId))
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("error.duration_config_not_found"));
-        BigDecimal base = option.getPriceDiscounted() != null ? option.getPriceDiscounted() : option.getPriceStandard();
+        BigDecimal base = PriceResolver.payablePrice(option);
         if (base == null) base = BigDecimal.ZERO;
 
         PromoQuoteResponse.PromoQuoteResponseBuilder builder = PromoQuoteResponse.builder()

@@ -86,6 +86,23 @@ class UserSubscriptionServiceFreezeAllowanceTest {
 
     @InjectMocks private UserSubscriptionService service;
 
+    @Test
+    void bnplRefundCancelsTheSubscriptionOfThatOrderOnce() {
+        Subscription live = subscription(101L, 201L, 301L, "FROZEN");
+        Subscription finished = subscription(102L, 201L, 301L, "FINISHED");
+        when(subscriptionRepository.findIdsByPurchasePayment("ABB_BNPL", "2830")).thenReturn(List.of(101L, 102L));
+        when(subscriptionRepository.findByIdForUpdate(101L)).thenReturn(Optional.of(live));
+        when(subscriptionRepository.findByIdForUpdate(102L)).thenReturn(Optional.of(finished));
+
+        assertEquals(List.of(101L, 102L), service.cancelForRefundedPurchase("ABB_BNPL", "2830"));
+        // Redelivered event: no second cancellation.
+        service.cancelForRefundedPurchase("ABB_BNPL", "2830");
+
+        assertEquals("CANCELLED", live.getStatus());
+        assertEquals("CANCELLED", finished.getStatus());
+        verify(subscriptionEventPublisher).publishSubscriptionEvent(live.getUserId(), "CANCELLED", 101L);
+    }
+
     /** SCRUM-292: a visit added by an admin must be usable, so the total has to cover visits made + left. */
     @ParameterizedTest
     @CsvSource({

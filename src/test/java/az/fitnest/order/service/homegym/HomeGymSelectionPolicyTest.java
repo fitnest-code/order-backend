@@ -1,6 +1,8 @@
 package az.fitnest.order.service.homegym;
 
+import az.fitnest.order.model.enums.HomeGymStatus;
 import az.fitnest.order.repository.GymVisitRepository;
+import az.fitnest.order.repository.SubscriptionHomeGymRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -31,6 +33,9 @@ class HomeGymSelectionPolicyTest {
 
     @Mock
     private GymVisitRepository gymVisitRepository;
+
+    @Mock
+    private SubscriptionHomeGymRepository homeGymRepository;
 
     @InjectMocks
     private HomeGymSelectionPolicy policy;
@@ -77,6 +82,19 @@ class HomeGymSelectionPolicyTest {
         assertNull(state.soleGymId());
         assertTrue(state.multipleGyms());
         assertEquals(12, state.totalVisits());
+    }
+
+    @Test
+    void aConfirmedSwitchClosesTheSelectionEvenWithVisitsAtOneGym() { // SCRUM-237
+        when(gymVisitRepository.countCountableVisitsByGym(SUBSCRIPTION_ID, PERIOD_START))
+                .thenReturn(List.<Object[]>of(new Object[]{5L, 6L}));
+        when(homeGymRepository.existsBySubscriptionIdAndStatusAndEndedAtGreaterThanEqual(
+                SUBSCRIPTION_ID, HomeGymStatus.REMOVED_BY_SWITCH, PERIOD_START.atStartOfDay())).thenReturn(true);
+
+        HomeGymSelectionPolicy.SelectionState state = policy.evaluate(SUBSCRIPTION_ID, PERIOD_START);
+
+        assertFalse(state.open());
+        assertEquals(HomeGymSelectionPolicy.HOME_GYM_REMOVED_THIS_PERIOD, state.blockedReason());
     }
 
     @Test

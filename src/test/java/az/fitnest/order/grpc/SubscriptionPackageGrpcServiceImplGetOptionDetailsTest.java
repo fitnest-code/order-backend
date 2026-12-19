@@ -54,6 +54,7 @@ class SubscriptionPackageGrpcServiceImplGetOptionDetailsTest {
 
         GetOptionDetailsResponse resp = captureResponse();
         assertEquals(240.0, resp.getAmount(), 0.001);
+        assertEquals(36, resp.getCampaignId().length());
         assertEquals(12, resp.getDurationMonths());
         assertEquals("AZN", resp.getCurrency());
     }
@@ -67,7 +68,9 @@ class SubscriptionPackageGrpcServiceImplGetOptionDetailsTest {
 
         service.getOptionDetails(request(1L, 9L, 7L), responseObserver);
 
-        assertEquals(336.0, captureResponse().getAmount(), 0.001);
+        GetOptionDetailsResponse resp = captureResponse();
+        assertEquals(336.0, resp.getAmount(), 0.001);
+        assertEquals("", resp.getCampaignId());
     }
 
     @Test
