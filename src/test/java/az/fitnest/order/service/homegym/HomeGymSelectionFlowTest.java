@@ -413,6 +413,7 @@ class HomeGymSelectionFlowTest {
         assertEquals(NOW, previous.getEndedAt());
         assertEquals(HomeGymStatus.ACTIVE, activeRow.get().getStatus());
         assertEquals(200L, activeRow.get().getGymId());
+        assertNull(activeRow.get().getSelectedBy());
         verify(eventPublisher).publishSubscriptionEvent(eq(9L), eq("HOME_GYM_CHANGED"), eq(5L),
                 any(SubscriptionEvent.class));
     }
@@ -422,10 +423,11 @@ class HomeGymSelectionFlowTest {
         givenSelectionState(null, 0);
         givenGym(true, true, true);
 
-        HomeGymResponse response = service.selectHomeGym(null, 5L,
+        HomeGymResponse response = service.selectHomeGym(77L, 5L,
                 new HomeGymSelectRequest(100L, HomeGymSource.ADMIN), null, true);
 
         assertEquals(100L, response.homeGym().gymId());
+        assertEquals(77L, activeRow.get().getSelectedBy());
         verifyNoInteractions(idempotencyRepository);
     }
 

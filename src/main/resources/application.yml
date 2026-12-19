@@ -224,6 +224,9 @@ grpc:
     notifications-backend:
       address: ${NOTIFICATIONS_BACKEND_GRPC_ADDRESS:dns:///notifications-backend:9090}
       negotiation-type: plaintext
+    user-backend:
+      address: ${USER_BACKEND_GRPC_ADDRESS:dns:///user-backend:9090}
+      negotiation-type: plaintext
 
 # Promo code campaign module
 fitnest:

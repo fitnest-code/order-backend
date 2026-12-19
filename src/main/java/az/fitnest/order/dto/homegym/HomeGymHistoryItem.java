@@ -15,5 +15,8 @@ public record HomeGymHistoryItem(
         OffsetDateTime selectedAt,
         OffsetDateTime endedAt,
         String endReason,
-        OffsetDateTime endsAt) {
+        OffsetDateTime endsAt,
+        /** Admin-only: who made an ADMIN selection (id and "First Last"); null otherwise. */
+        Long selectedBy,
+        String selectedByName) {
 }

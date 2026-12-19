@@ -63,6 +63,10 @@ public class SubscriptionHomeGym {
     @Column(name = "end_reason_visit_id")
     private Long endReasonVisitId;
 
+    /** Admin who made an ADMIN selection; null for customer/system selections and older rows. */
+    @Column(name = "selected_by")
+    private Long selectedBy;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version = 0L;

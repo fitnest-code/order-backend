@@ -60,6 +60,7 @@ public class HomeGymService {
     private final GymVisitRepository gymVisitRepository;
     private final HomeGymIdempotencyRepository idempotencyRepository;
     private final CatalogServiceGrpcClient catalogClient;
+    private final az.fitnest.order.client.UserGrpcClient userClient;
     private final HomeGymPeriodCalculator periodCalculator;
     private final HomeGymSelectionPolicy selectionPolicy;
     private final SubscriptionEventPublisher eventPublisher;
@@ -142,6 +143,11 @@ public class HomeGymService {
                 .findBySubscriptionIdOrderBySelectedAtDesc(subscriptionId);
         List<HomeGymHistoryItem> items = new ArrayList<>();
         Map<Long, String> gymNames = new HashMap<>();
+        // Admin names only for the admin view, one batch call, none when no row was set by an admin.
+        Map<Long, String> adminNames = admin
+                ? userClient.fullNames(rows.stream().map(SubscriptionHomeGym::getSelectedBy)
+                        .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet()))
+                : Map.of();
         for (SubscriptionHomeGym row : rows) {
             String gymName = gymNames.computeIfAbsent(row.getGymId(),
                     id -> safeGymName(id, null));
@@ -154,7 +160,9 @@ public class HomeGymService {
                     periodCalculator.toOffset(row.getSelectedAt()),
                     periodCalculator.toOffset(row.getEndedAt()),
                     row.getEndReason() != null ? row.getEndReason().name() : null,
-                    periodCalculator.toOffset(row.getEndsAt())));
+                    periodCalculator.toOffset(row.getEndsAt()),
+                    admin ? row.getSelectedBy() : null,
+                    admin && row.getSelectedBy() != null ? adminNames.get(row.getSelectedBy()) : null));
         }
         return items;
     }
@@ -247,6 +255,7 @@ public class HomeGymService {
                 .status(HomeGymStatus.ACTIVE)
                 .source(request.source())
                 .selectedAt(now)
+                .selectedBy(admin ? userId : null)
                 .build();
         homeGymRepository.save(selected);
 
