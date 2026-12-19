@@ -1,5 +1,7 @@
 package az.fitnest.order.service.visithistory;
 
+import az.fitnest.order.util.SqlValues;
+
 import az.fitnest.order.client.CatalogServiceGrpcClient;
 import az.fitnest.order.config.HomeGymLimits;
 import az.fitnest.order.dto.visithistory.VisitHistoryQuery;
@@ -467,7 +469,7 @@ public class VisitHistoryService {
             }
             Long gymId = ((Number) row[0]).longValue();
             String name = String.valueOf(row[1]);
-            LocalDateTime at = row[2] instanceof LocalDateTime value ? value : null;
+            LocalDateTime at = SqlValues.dateTime(row[2]);
             NameAt current = target.get(gymId);
             if (current == null || (at != null && (current.at() == null || at.isAfter(current.at())))) {
                 target.put(gymId, new NameAt(name, at));

@@ -6,7 +6,8 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,7 +21,9 @@ class SqlValuesTest {
     void everyDriverDateTypeReadsTheSame() {
         assertEquals(AT, SqlValues.dateTime(AT));
         assertEquals(AT, SqlValues.dateTime(java.sql.Timestamp.valueOf(AT)));
-        assertEquals(AT, SqlValues.dateTime(OffsetDateTime.of(AT, ZoneOffset.ofHours(4))));
+        ZonedDateTime local = AT.atZone(ZoneId.systemDefault());
+        assertEquals(AT, SqlValues.dateTime(local.toInstant()));
+        assertEquals(AT, SqlValues.dateTime(local.toOffsetDateTime().withOffsetSameInstant(ZoneOffset.UTC)));
         assertEquals(AT.toLocalDate(), SqlValues.date(java.sql.Date.valueOf(AT.toLocalDate())));
         assertEquals(AT.toLocalDate(), SqlValues.date("2026-12-19"));
         assertEquals(AT.toLocalDate(), SqlValues.date(AT));

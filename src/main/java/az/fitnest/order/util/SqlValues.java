@@ -1,13 +1,15 @@
 package az.fitnest.order.util;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 
 /**
  * The one way to read values out of raw query rows (Object[] / Map from native SQL or JDBC).
- * Drivers differ: Hibernate 6+ gives java.time types, JDBC gives java.sql ones, counts may be
+ * Drivers differ: Hibernate gives Instant for timestamptz, JDBC gives java.sql types, counts may be
  * Long or BigInteger, sums BigDecimal. Never cast row values directly; use these.
  */
 public final class SqlValues {
@@ -18,8 +20,9 @@ public final class SqlValues {
     public static LocalDateTime dateTime(Object v) {
         if (v == null) return null;
         if (v instanceof LocalDateTime t) return t;
+        if (v instanceof Instant t) return LocalDateTime.ofInstant(t, ZoneId.systemDefault());
         if (v instanceof java.sql.Timestamp t) return t.toLocalDateTime();
-        if (v instanceof OffsetDateTime t) return t.toLocalDateTime();
+        if (v instanceof OffsetDateTime t) return t.atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
         if (v instanceof LocalDate d) return d.atStartOfDay();
         throw new IllegalArgumentException("Not a date-time: " + v.getClass().getName());
     }
