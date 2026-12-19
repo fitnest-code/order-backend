@@ -1,5 +1,7 @@
 package az.fitnest.order.service.dashboard;
 
+import az.fitnest.order.util.SqlValues;
+
 import az.fitnest.order.dto.dashboard.DashboardHomeGymCountItem;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard.DurationCount;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard;
@@ -127,8 +129,8 @@ public class DashboardSubscriptionService {
             LocalDateTime moment = day.atTime(END_OF_DAY);
             LocalDateTime limit = moment.plusDays(7);
             series.add((double) rows.stream()
-                    .filter(r -> !((LocalDateTime) r[1]).isAfter(moment))
-                    .filter(r -> ((LocalDateTime) r[2]).isAfter(moment) && !((LocalDateTime) r[2]).isAfter(limit))
+                    .filter(r -> !SqlValues.dateTime(r[1]).isAfter(moment))
+                    .filter(r -> SqlValues.dateTime(r[2]).isAfter(moment) && !SqlValues.dateTime(r[2]).isAfter(limit))
                     .map(r -> (Long) r[0])
                     .distinct()
                     .count());

@@ -1,5 +1,7 @@
 package az.fitnest.order.service.homegym;
 
+import az.fitnest.order.util.SqlValues;
+
 import az.fitnest.order.event.SubscriptionEvent;
 import az.fitnest.order.event.SubscriptionEventPublisher;
 import az.fitnest.order.model.entity.GymSettlementLine;
@@ -25,7 +27,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * Monthly gym settlement (spec R15-R17).
@@ -73,7 +74,7 @@ public class HomeGymSettlementService {
         int created = 0;
         for (Object[] row : periods) {
             Long subscriptionId = asLong(row[0]);
-            LocalDate periodStart = asDate(row[1]);
+            LocalDate periodStart = SqlValues.date(row[1]);
             if (subscriptionId == null || periodStart == null) {
                 continue;
             }
@@ -306,16 +307,6 @@ public class HomeGymSettlementService {
             }
         }
         return null;
-    }
-
-    private LocalDate asDate(Object value) {
-        if (value instanceof LocalDate date) {
-            return date;
-        }
-        if (value instanceof java.sql.Date date) {
-            return date.toLocalDate();
-        }
-        return value != null ? LocalDate.parse(Objects.toString(value)) : null;
     }
 
     private record UnlimitedPrice(String pricePackage, BigDecimal price) {

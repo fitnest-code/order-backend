@@ -1,5 +1,7 @@
 package az.fitnest.order.service.dashboard;
 
+import az.fitnest.order.util.SqlValues;
+
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -12,8 +14,7 @@ record DailySeries(Map<LocalDate, Double> byDay) {
     static DailySeries of(List<Object[]> rows) {
         Map<LocalDate, Double> byDay = new HashMap<>();
         for (Object[] row : rows) {
-            LocalDate day = row[0] instanceof java.sql.Date date ? date.toLocalDate() : (LocalDate) row[0];
-            byDay.put(day, ((Number) row[1]).doubleValue());
+            byDay.put(SqlValues.date(row[0]), SqlValues.doubleValue(row[1]));
         }
         return new DailySeries(byDay);
     }
