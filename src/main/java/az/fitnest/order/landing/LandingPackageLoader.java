@@ -7,9 +7,11 @@ import az.fitnest.order.model.entity.PackageOption;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.entity.Translation;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
+import az.fitnest.order.repository.SubscriptionRepository;
 import az.fitnest.order.repository.TranslationRepository;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Session;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Plans at the price everybody sees. Offers for one customer are left out: this answer is shared by all visitors. */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 class LandingPackageLoader {
@@ -27,6 +30,7 @@ class LandingPackageLoader {
     private final EntityManager entityManager;
     private final SubscriptionPackageRepository packages;
     private final TranslationRepository translations;
+    private final SubscriptionRepository subscriptions;
 
     @Transactional(readOnly = true)
     public LandingPackages load(LandingLanguage language) {
@@ -36,11 +40,46 @@ class LandingPackageLoader {
                 List.of("SUBSCRIPTIONPACKAGE", "PLANBENEFIT"), language.name())) {
             translated.put(row.getEntityType() + '|' + row.getEntityId(), row.getFieldValue());
         }
-        return new LandingPackages(packages.findByIsActiveTrueOrdered().stream()
-                .map(plan -> plan(plan, translated)).toList());
+        List<SubscriptionPackage> shown = packages.findByIsActiveTrueOrdered();
+        Long popular = mostPopular(shown, liveCounts());
+        return new LandingPackages(shown.stream()
+                .map(plan -> plan(plan, translated, plan.getId().equals(popular))).toList());
     }
 
-    private static Plan plan(SubscriptionPackage plan, Map<String, String> translated) {
+    /** A failed count only hides the "most popular" mark: the plans still show. */
+    private List<Object[]> liveCounts() {
+        try {
+            return subscriptions.countLivePerPackage();
+        } catch (RuntimeException e) {
+            log.warn("Could not count subscriptions per plan for the website", e);
+            return List.of();
+        }
+    }
+
+    /**
+     * The shown plan with the most subscriptions in use, or null when none has any. A tie goes to the higher plan
+     * (later in {@code shown}, which is lowest tier first).
+     */
+    static Long mostPopular(List<SubscriptionPackage> shown, List<Object[]> counts) {
+        Map<Long, Long> perPlan = new HashMap<>();
+        for (Object[] row : counts) {
+            if (row[0] != null) {
+                perPlan.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+            }
+        }
+        Long best = null;
+        long most = 0;
+        for (SubscriptionPackage plan : shown) {
+            long count = perPlan.getOrDefault(plan.getId(), 0L);
+            if (count > 0 && count >= most) {
+                best = plan.getId();
+                most = count;
+            }
+        }
+        return best;
+    }
+
+    private static Plan plan(SubscriptionPackage plan, Map<String, String> translated, boolean popular) {
         return new Plan(
                 plan.getId(),
                 text(translated, "SUBSCRIPTIONPACKAGE|" + plan.getId(), plan.getName()),
@@ -52,7 +91,8 @@ class LandingPackageLoader {
                                 && option.getPriceStandard() != null && option.getDurationMonths() != null)
                         .sorted(Comparator.comparing(PackageOption::getDurationMonths))
                         .map(option -> option(plan, option))
-                        .toList());
+                        .toList(),
+                popular);
     }
 
     static Option option(SubscriptionPackage plan, PackageOption option) {

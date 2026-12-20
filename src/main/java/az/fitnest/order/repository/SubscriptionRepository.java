@@ -48,6 +48,12 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
             @org.springframework.data.repository.query.Param("status") String status,
             @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
 
+    /** Website: subscriptions in use (active or frozen, not refunded) per plan, as plan id and count. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT s.packageId, COUNT(s) FROM Subscription s " +
+            "WHERE s.status IN ('ACTIVE', 'FROZEN') AND s.refundedAt IS NULL GROUP BY s.packageId")
+    List<Object[]> countLivePerPackage();
+
     /** Dashboard: valid at this moment, oldest first. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT s FROM Subscription s WHERE s.status = 'ACTIVE' " +
