@@ -87,6 +87,16 @@ class UserSubscriptionServiceFreezeAllowanceTest {
     @InjectMocks private UserSubscriptionService service;
 
     @Test
+    void manualPaymentMethodAcceptsOnlyBirbankBolOde() throws Exception {
+        var m = UserSubscriptionService.class.getDeclaredMethod("normalizeAdminPaymentMethod", String.class);
+        m.setAccessible(true);
+        assertEquals("BIRBANK_BOL_ODE", m.invoke(service, "birbank_bol_ode"));
+        assertEquals(null, m.invoke(service, " "));
+        var ex = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> m.invoke(service, "ABB_BNPL"));
+        assertTrue(ex.getCause() instanceof BadRequestException);
+    }
+
+    @Test
     void bnplRefundCancelsTheSubscriptionOfThatOrderOnce() {
         Subscription live = subscription(101L, 201L, 301L, "FROZEN");
         Subscription finished = subscription(102L, 201L, 301L, "FINISHED");

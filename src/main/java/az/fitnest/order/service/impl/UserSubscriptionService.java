@@ -35,8 +35,11 @@ import java.util.Collections;
 @Slf4j
 public class UserSubscriptionService {
 
+    /** Methods shown to admins (read side). */
     private static final java.util.Set<String> ADMIN_PAYMENT_METHODS = java.util.Set.of(
             "BIRBANK_BOL_ODE", "ABB_BNPL");
+    /** Methods an admin may pick manually: ABB_BNPL is set automatically from the payment provider (SCRUM-314). */
+    private static final java.util.Set<String> MANUAL_PAYMENT_METHODS = java.util.Set.of("BIRBANK_BOL_ODE");
 
     private final SubscriptionRepository subscriptionRepository;
     private final az.fitnest.order.config.HomeGymLimits homeGymLimits;
@@ -1258,7 +1261,7 @@ public class UserSubscriptionService {
             return null;
         }
         String normalized = value.trim().toUpperCase(java.util.Locale.ROOT);
-        if (!ADMIN_PAYMENT_METHODS.contains(normalized)) {
+        if (!MANUAL_PAYMENT_METHODS.contains(normalized)) {
             throw new az.fitnest.order.exception.BadRequestException("error.invalid_payment_method");
         }
         return normalized;
