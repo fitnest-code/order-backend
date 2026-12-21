@@ -1,5 +1,6 @@
 package az.fitnest.order.controller;
 
+import az.fitnest.order.dto.dashboard.DashboardCampaignName;
 import az.fitnest.order.dto.dashboard.DashboardHomeGymCountItem;
 import az.fitnest.order.dto.dashboard.DashboardPlanOption;
 import az.fitnest.order.dto.dashboard.DashboardSubscriptionRecord;
@@ -62,6 +63,12 @@ public class DashboardSubscriptionController {
     @GetMapping("/subscriptions/plan-options")
     public List<DashboardPlanOption> planOptions() {
         return dashboardSubscriptionService.planOptions();
+    }
+
+    @Operation(summary = "Pricing campaign name per id, for the payments list")
+    @GetMapping("/pricing-campaigns/names")
+    public List<DashboardCampaignName> campaignNames() {
+        return dashboardSubscriptionService.campaignNames();
     }
 
     @Operation(summary = "Bulk purchase dates for dashboard customers")

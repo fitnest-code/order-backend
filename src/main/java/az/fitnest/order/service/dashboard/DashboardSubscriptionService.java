@@ -2,6 +2,7 @@ package az.fitnest.order.service.dashboard;
 
 import az.fitnest.order.util.SqlValues;
 
+import az.fitnest.order.dto.dashboard.DashboardCampaignName;
 import az.fitnest.order.dto.dashboard.DashboardHomeGymCountItem;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard.DurationCount;
 import az.fitnest.order.dto.dashboard.DashboardPackageCard;
@@ -14,6 +15,8 @@ import az.fitnest.order.model.entity.Subscription;
 import az.fitnest.order.model.entity.SubscriptionFreeze;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.enums.FreezeStatus;
+import az.fitnest.order.pricingcampaign.entity.PricingCampaign;
+import az.fitnest.order.pricingcampaign.repository.PricingCampaignRepository;
 import az.fitnest.order.repository.SubscriptionDailyCountRepository;
 import az.fitnest.order.repository.SubscriptionFreezeRepository;
 import az.fitnest.order.repository.SubscriptionHomeGymRepository;
@@ -29,6 +32,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,6 +56,7 @@ public class DashboardSubscriptionService {
     private final SubscriptionHomeGymRepository subscriptionHomeGymRepository;
     private final SubscriptionFreezeRepository subscriptionFreezeRepository;
     private final SubscriptionDailyCountRepository dailyCountRepository;
+    private final PricingCampaignRepository pricingCampaignRepository;
 
     @Transactional(readOnly = true)
     public DashboardSubscriptionSummaryResponse getSummary(
@@ -252,6 +257,31 @@ public class DashboardSubscriptionService {
                 .map(option -> new DashboardPlanOption(option.getId(), option.getSubscriptionPackage().getId(),
                         option.getSubscriptionPackage().getName(), option.getDurationMonths()))
                 .toList();
+    }
+
+    /** Every pricing campaign, ended ones too, so old payments still show theirs. */
+    @Transactional(readOnly = true)
+    public List<DashboardCampaignName> campaignNames() {
+        return pricingCampaignRepository.findAll().stream()
+                .map(campaign -> new DashboardCampaignName(campaign.getId().toString(), campaignName(campaign)))
+                .toList();
+    }
+
+    /** The Azerbaijani name, else the English one, else its type ("BLACK_FRIDAY" -> "Black Friday"), else its code. */
+    static String campaignName(PricingCampaign campaign) {
+        for (String name : new String[] {campaign.getNameAz(), campaign.getNameEn()}) {
+            if (name != null && !name.isBlank()) {
+                return name.trim();
+            }
+        }
+        String type = campaign.getType();
+        if (type != null && !type.isBlank() && !PricingCampaign.TYPE_SEASONAL_SALE.equals(type)) {
+            return Arrays.stream(type.trim().toLowerCase().split("_"))
+                    .filter(word -> !word.isEmpty())
+                    .map(word -> Character.toUpperCase(word.charAt(0)) + word.substring(1))
+                    .collect(Collectors.joining(" "));
+        }
+        return campaign.getCode();
     }
 
     private Map<Long, Integer> optionMonths() {
