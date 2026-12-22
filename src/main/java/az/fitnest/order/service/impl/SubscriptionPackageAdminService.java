@@ -81,6 +81,9 @@ public class SubscriptionPackageAdminService {
                                     .durationMonths(opt.getDurationMonths())
                                     .priceStandard(opt.getPriceStandard())
                                     .priceDiscounted(opt.getPriceDiscounted())
+                                    .campaignPriceDiscounted(opt.getCampaignPriceDiscounted())
+                                    .discountStartAt(opt.getDiscountStartAt())
+                                    .discountEndAt(opt.getDiscountEndAt())
                                     .entryLimit(opt.getEntryLimit() != null ? opt.getEntryLimit() : pkg.getEntryLimit())
                                     .isActive(opt.getIsActive() != null ? opt.getIsActive() : true)
                                     .benefits(localizedBenefits)
@@ -128,6 +131,9 @@ public class SubscriptionPackageAdminService {
                                 .durationMonths(opt.getDurationMonths())
                                 .priceStandard(opt.getPriceStandard())
                                 .priceDiscounted(opt.getPriceDiscounted())
+                                .campaignPriceDiscounted(opt.getCampaignPriceDiscounted())
+                                .discountStartAt(opt.getDiscountStartAt())
+                                .discountEndAt(opt.getDiscountEndAt())
                                 .isActive(opt.getIsActive() != null ? opt.getIsActive() : true)
                                 .entryLimit(opt.getEntryLimit())
                                 .build())
@@ -198,21 +204,13 @@ public class SubscriptionPackageAdminService {
                 if (!seenDurations.add(dto.durationMonths())) {
                     throw new az.fitnest.order.exception.BadRequestException("error.duration_already_exists");
                 }
-                if (dto.priceDiscounted() != null && dto.priceStandard() != null &&
-                    dto.priceDiscounted().compareTo(dto.priceStandard()) > 0) {
-                    throw new az.fitnest.order.exception.BadRequestException("error.discount_higher_than_price");
-                }
-                
+                validateOptionPrices(dto);
+
                 PackageOption opt = existingOptionsMap.getOrDefault(dto.durationMonths(), new PackageOption());
-                opt.setSubscriptionPackage(pkg);
-                opt.setDurationMonths(dto.durationMonths());
-                opt.setPriceStandard(dto.priceStandard());
-                opt.setPriceDiscounted(dto.priceDiscounted());
-                opt.setIsActive(dto.isActive() != null ? dto.isActive() : true);
-                opt.setEntryLimit(dto.entryLimit());
+                applyOptionDto(opt, pkg, dto);
                 updatedOptions.add(opt);
             }
-            
+
             if (pkg.getOptions() == null) {
                 pkg.setOptions(updatedOptions);
             } else {
@@ -273,21 +271,13 @@ public class SubscriptionPackageAdminService {
                 if (!seenDurations.add(dto.durationMonths())) {
                     throw new az.fitnest.order.exception.BadRequestException("error.duration_already_exists");
                 }
-                if (dto.priceDiscounted() != null && dto.priceStandard() != null &&
-                    dto.priceDiscounted().compareTo(dto.priceStandard()) > 0) {
-                    throw new az.fitnest.order.exception.BadRequestException("error.discount_higher_than_price");
-                }
-                
+                validateOptionPrices(dto);
+
                 PackageOption opt = existingOptionsMap.getOrDefault(dto.durationMonths(), new PackageOption());
-                opt.setSubscriptionPackage(pkg);
-                opt.setDurationMonths(dto.durationMonths());
-                opt.setPriceStandard(dto.priceStandard());
-                opt.setPriceDiscounted(dto.priceDiscounted());
-                opt.setIsActive(dto.isActive() != null ? dto.isActive() : true);
-                opt.setEntryLimit(dto.entryLimit());
+                applyOptionDto(opt, pkg, dto);
                 updatedOptions.add(opt);
             }
-            
+
             pkg.getOptions().clear();
             pkg.getOptions().addAll(updatedOptions);
         }
@@ -315,18 +305,10 @@ public class SubscriptionPackageAdminService {
         if (exists) {
             throw new az.fitnest.order.exception.BadRequestException("error.duration_already_exists");
         }
-        if (dto.priceDiscounted() != null && dto.priceStandard() != null &&
-            dto.priceDiscounted().compareTo(dto.priceStandard()) > 0) {
-            throw new az.fitnest.order.exception.BadRequestException("error.discount_higher_than_price");
-        }
+        validateOptionPrices(dto);
 
         PackageOption opt = new PackageOption();
-        opt.setSubscriptionPackage(pkg);
-        opt.setDurationMonths(dto.durationMonths());
-        opt.setPriceStandard(dto.priceStandard());
-        opt.setPriceDiscounted(dto.priceDiscounted());
-        opt.setIsActive(dto.isActive() != null ? dto.isActive() : true);
-        opt.setEntryLimit(dto.entryLimit());
+        applyOptionDto(opt, pkg, dto);
         pkg.getOptions().add(opt);
         packageRepository.save(pkg);
         return opt.getId();
@@ -400,13 +382,13 @@ public class SubscriptionPackageAdminService {
                 .findFirst()
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.option_not_found"));
 
+        validateOptionPrices(dto);
         opt.setDurationMonths(dto.durationMonths());
-        if (dto.priceDiscounted() != null && dto.priceStandard() != null &&
-            dto.priceDiscounted().compareTo(dto.priceStandard()) > 0) {
-            throw new az.fitnest.order.exception.BadRequestException("error.discount_higher_than_price");
-        }
         opt.setPriceStandard(dto.priceStandard());
         opt.setPriceDiscounted(dto.priceDiscounted());
+        opt.setCampaignPriceDiscounted(dto.campaignPriceDiscounted());
+        opt.setDiscountStartAt(dto.discountStartAt());
+        opt.setDiscountEndAt(dto.discountEndAt());
         opt.setIsActive(dto.isActive() != null ? dto.isActive() : opt.getIsActive());
         opt.setEntryLimit(dto.entryLimit());
         packageRepository.save(pkg);
@@ -439,6 +421,40 @@ public class SubscriptionPackageAdminService {
 
     // A built-in icon key, or an icon the admin uploaded (catalog stores it; only its stream address is kept).
     private static final java.util.regex.Pattern ICON_KEY = java.util.regex.Pattern.compile("[a-z0-9-]{1,40}|/api/v1/media/stream/[0-9]{1,19}");
+
+    private static void validateOptionPrices(PackageOptionEntityDto dto) {
+        if (dto.priceDiscounted() != null && dto.priceStandard() != null
+                && dto.priceDiscounted().compareTo(dto.priceStandard()) > 0) {
+            throw new az.fitnest.order.exception.BadRequestException("error.discount_higher_than_price");
+        }
+        boolean hasCampaignPrice = dto.campaignPriceDiscounted() != null;
+        boolean hasWindow = dto.discountStartAt() != null || dto.discountEndAt() != null;
+        if (hasCampaignPrice || hasWindow) {
+            if (dto.campaignPriceDiscounted() == null || dto.discountStartAt() == null || dto.discountEndAt() == null) {
+                throw new az.fitnest.order.exception.BadRequestException("error.campaign_discount_fields_required");
+            }
+            if (dto.priceStandard() == null
+                    || dto.campaignPriceDiscounted().compareTo(BigDecimal.ZERO) <= 0
+                    || dto.campaignPriceDiscounted().compareTo(dto.priceStandard()) >= 0) {
+                throw new az.fitnest.order.exception.BadRequestException("error.invalid_campaign_discount_price");
+            }
+            if (!dto.discountStartAt().isBefore(dto.discountEndAt())) {
+                throw new az.fitnest.order.exception.BadRequestException("error.invalid_discount_date_range");
+            }
+        }
+    }
+
+    private static void applyOptionDto(PackageOption opt, SubscriptionPackage pkg, PackageOptionEntityDto dto) {
+        opt.setSubscriptionPackage(pkg);
+        opt.setDurationMonths(dto.durationMonths());
+        opt.setPriceStandard(dto.priceStandard());
+        opt.setPriceDiscounted(dto.priceDiscounted());
+        opt.setCampaignPriceDiscounted(dto.campaignPriceDiscounted());
+        opt.setDiscountStartAt(dto.discountStartAt());
+        opt.setDiscountEndAt(dto.discountEndAt());
+        opt.setIsActive(dto.isActive() != null ? dto.isActive() : true);
+        opt.setEntryLimit(dto.entryLimit());
+    }
 
     /** Replaces the plan's services: trimmed, no blanks, no case-insensitive repeats; any other icon value is dropped. */
     static void replaceBenefits(SubscriptionPackage pkg, List<az.fitnest.order.model.entity.PlanBenefit> benefits) {

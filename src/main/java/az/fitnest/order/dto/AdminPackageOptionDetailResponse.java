@@ -3,6 +3,7 @@ package az.fitnest.order.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @Builder
@@ -24,6 +25,15 @@ public record AdminPackageOptionDetailResponse(
 
     @JsonProperty("price_discounted")
     BigDecimal priceDiscounted,
+
+    @JsonProperty("campaign_price_discounted")
+    BigDecimal campaignPriceDiscounted,
+
+    @JsonProperty("discount_start_at")
+    OffsetDateTime discountStartAt,
+
+    @JsonProperty("discount_end_at")
+    OffsetDateTime discountEndAt,
 
     @JsonProperty("entry_limit")
     Integer entryLimit,

@@ -8,8 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
+import java.time.OffsetDateTime;
 
 @Entity
 @EntityListeners(LandingChangeListener.class)
@@ -34,6 +33,15 @@ public class PackageOption extends BaseAuditableEntity {
 
     @Column(name = "price_discounted")
     private BigDecimal priceDiscounted;
+
+    @Column(name = "campaign_price_discounted")
+    private BigDecimal campaignPriceDiscounted;
+
+    @Column(name = "discount_start_at")
+    private OffsetDateTime discountStartAt;
+
+    @Column(name = "discount_end_at")
+    private OffsetDateTime discountEndAt;
 
     @Column(name = "is_active")
     private Boolean isActive;
