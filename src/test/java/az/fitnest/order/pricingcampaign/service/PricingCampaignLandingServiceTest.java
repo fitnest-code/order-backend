@@ -55,7 +55,7 @@ class PricingCampaignLandingServiceTest {
     void setUp() {
         // Real PricingCampaignService on mocked repos: the point is that landing prices match the BF math.
         PricingCampaignService campaignService = new PricingCampaignService(campaignRepository,
-                redemptionRepository, subscriptionRepository, packageRepository, promoCampaignRepository,
+                redemptionRepository, subscriptionRepository, null, packageRepository, promoCampaignRepository,
                 promoGrantRepository);
         service = new PricingCampaignLandingService(campaignService, landingRepository, packageRepository,
                 translationService, new ObjectMapper());
