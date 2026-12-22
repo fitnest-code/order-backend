@@ -77,7 +77,7 @@ class PackageCatalogServiceCampaignTest {
         campaign.getDiscounts().add(tier);
 
         // computePricing(List, months, campaign) does not touch repositories, so a bare instance gives real math.
-        PricingCampaignService realMath = new PricingCampaignService(null, null, null, null, null, null);
+        PricingCampaignService realMath = new PricingCampaignService(null, null, null, null, null, null, null);
         when(pricingCampaignService.computePricing(any(BigDecimal.class), anyInt(), any(PricingCampaign.class), nullable(Long.class)))
                 .thenAnswer(inv -> realMath.computePricing(inv.getArgument(0), inv.<Integer>getArgument(1),
                         inv.<PricingCampaign>getArgument(2), inv.getArgument(3)));

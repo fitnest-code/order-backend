@@ -43,7 +43,11 @@ public class PricingCheckoutService {
 
     /** Everything both endpoints need, computed once so preview and create can never disagree. */
     private record Quote(SubscriptionPackage pkg, PackageOption option, PricingDto pricing,
-                         CheckoutPreviewResponseV2.FitCoinPart fitCoin, BigDecimal total) {}
+                         CheckoutPreviewResponseV2.FitCoinPart fitCoin, BigDecimal total, String campaignCode) {}
+
+    /** Shared creation result; v2/v3/v4 keep their frozen response contract, v5 adds the discount snapshot. */
+    private record Creation(String orderId, String status, BigDecimal payable, String currency,
+                            CheckoutPaymentInfoDto payment, PricingDto pricing, String campaignCode) {}
 
     @Transactional(readOnly = true)
     public CheckoutPreviewResponseV2 preview(Long userId, CheckoutPreviewRequestV2 req) {
@@ -58,8 +62,8 @@ public class PricingCheckoutService {
      */
     @Transactional
     public CheckoutCreateResponseV2 create(Long userId, CheckoutCreateRequestV2 req) {
-        return createInternal(userId, req.packageId(), req.optionId(), req.useFitCoin(), req.is_installment(),
-                req.expectedFinalAmount(), V2_EPOINT_ROUTE);
+        return toV2(createInternal(userId, req.packageId(), req.optionId(), req.useFitCoin(), req.is_installment(),
+                req.expectedFinalAmount(), V2_EPOINT_ROUTE));
     }
 
     /** v3: same quote/charge rules as v2, plus paymentType/installmentProvider routing to Epoint, ABB or BOB. */
@@ -67,8 +71,8 @@ public class PricingCheckoutService {
     public CheckoutCreateResponseV2 createV3(Long userId, CheckoutCreateRequestV3 req) {
         // Validate the rail before any pricing/wallet work so bad combos fail fast and touch nothing.
         Route route = resolveRoute(req);
-        return createInternal(userId, req.packageId(), req.optionId(), req.useFitCoin(), req.is_installment(),
-                req.expectedFinalAmount(), route);
+        return toV2(createInternal(userId, req.packageId(), req.optionId(), req.useFitCoin(), req.is_installment(),
+                req.expectedFinalAmount(), route));
     }
 
     /**
@@ -77,12 +81,30 @@ public class PricingCheckoutService {
     @Transactional
     public CheckoutCreateResponseV2 createV4(Long userId, CheckoutCreateRequestV4 req) {
         Route route = resolveRouteV4(req);
-        return createInternal(userId, req.packageId(), req.optionId(), req.useFitCoin(), req.is_installment(),
-                req.expectedFinalAmount(), route);
+        return toV2(createInternal(userId, req.packageId(), req.optionId(), req.useFitCoin(), req.is_installment(),
+                req.expectedFinalAmount(), route));
     }
 
-    private CheckoutCreateResponseV2 createInternal(Long userId, Long packageId, Long optionId, Boolean useFitCoin,
-                                                    Integer isInstallment, BigDecimal expectedFinalAmount, Route route) {
+    /** v5: same rails as v4, plus campaign code, discount percent and savedAmount in the response. */
+    @Transactional
+    public CheckoutCreateResponseV5 createV5(Long userId, CheckoutCreateRequestV4 req) {
+        Route route = resolveRouteV4(req);
+        Creation c = createInternal(userId, req.packageId(), req.optionId(), req.useFitCoin(), req.is_installment(),
+                req.expectedFinalAmount(), route);
+        boolean applied = c.pricing().campaignApplied();
+        return new CheckoutCreateResponseV5(c.orderId(), c.status(), c.payable(), c.currency(), c.payment(),
+                applied, c.pricing().campaignId(), applied ? c.campaignCode() : null,
+                applied ? c.pricing().discountPercent() : BigDecimal.ZERO,
+                applied ? c.pricing().savedAmount() : BigDecimal.ZERO);
+    }
+
+    private static CheckoutCreateResponseV2 toV2(Creation c) {
+        return new CheckoutCreateResponseV2(c.orderId(), c.status(), c.payable(), c.currency(), c.payment(),
+                c.pricing().campaignApplied(), c.pricing().campaignId());
+    }
+
+    private Creation createInternal(Long userId, Long packageId, Long optionId, Boolean useFitCoin,
+                                    Integer isInstallment, BigDecimal expectedFinalAmount, Route route) {
         // Guard: block duplicate subscription purchase when user already has ACTIVE/FROZEN subscription.
         // Exception: a Black Friday campaign nextPurchaseOffer may allow queuing one more subscription
         // while the current one is still active (intentional BF feature).
@@ -115,7 +137,9 @@ public class PricingCheckoutService {
         String orderId = route.provider() == Provider.ABB ? numericOrderId()
                 : "ord_" + UUID.randomUUID().toString().substring(0, 8);
         String packageRef = "packageId:" + q.pkg().getId() + ",optionId:" + q.option().getId()
-                + (pricing.campaignApplied() ? ",campaignId:" + pricing.campaignId() : "");
+                + (pricing.campaignApplied() ? ",campaignId:" + pricing.campaignId() : "")
+                + (pricing.campaignApplied() && q.campaignCode() != null
+                        ? ",campaignCode:" + q.campaignCode() : "");
 
         Double coinsUsed = q.fitCoin().used() && q.fitCoin().usedCoins() != null
                 ? q.fitCoin().usedCoins().doubleValue() : null;
@@ -158,6 +182,7 @@ public class PricingCheckoutService {
                 // now that provider_reference is TEXT (varchar(255) used to abort TamKart taksit).
                 .providerReference(response.redirect_url())
                 .pricingCampaignId(pricing.campaignApplied() ? pricing.campaignId() : null)
+                .pricingCampaignCode(pricing.campaignApplied() ? q.campaignCode() : null)
                 .pricingDiscountPercent(pricing.campaignApplied() ? pricing.discountPercent() : null)
                 .pricingDiscountAmount(pricing.campaignApplied() ? pricing.savedAmount() : null)
                 .build();
@@ -188,8 +213,8 @@ public class PricingCheckoutService {
             paymentInfo = CheckoutPaymentInfoDto.builder().provider(route.provider().wire)
                     .paymentUrl(response.redirect_url()).status(response.status()).build();
         }
-        return new CheckoutCreateResponseV2(orderId, "pending_payment", payable, currency(q.pkg()),
-                paymentInfo, pricing.campaignApplied(), pricing.campaignId());
+        return new Creation(orderId, "pending_payment", payable, currency(q.pkg()),
+                paymentInfo, pricing, q.campaignCode());
     }
 
     /**
@@ -297,10 +322,13 @@ public class PricingCheckoutService {
             throw new BadRequestException("error.duration_config_not_found");
         }
         PricingCampaign campaign = campaignService.applicableCampaign(userId).orElse(null);
-        PricingDto pricing = campaignService.computePricing(listPrice, option.getDurationMonths(), campaign, packageId);
+        PricingDto pricing = campaignService.isPriceDerivedCampaign(campaign)
+                ? campaignService.computePricing(option, campaign, userId)
+                : campaignService.computePricing(listPrice, option.getDurationMonths(), campaign, packageId);
         CheckoutPreviewResponseV2.FitCoinPart fitCoin = fitCoin(userId, useFitCoin, pricing.finalPrice());
         BigDecimal total = pricing.finalPrice().subtract(fitCoin.usedAmount());
-        return new Quote(pkg, option, pricing, fitCoin, total.max(BigDecimal.ZERO));
+        String campaignCode = campaign != null && pricing.campaignApplied() ? campaign.getCode() : null;
+        return new Quote(pkg, option, pricing, fitCoin, total.max(BigDecimal.ZERO), campaignCode);
     }
 
     /** Wallet is only queried when asked for; FitCoin applies AFTER the campaign discount. */

@@ -71,6 +71,18 @@ class PaymentEventListenerTest {
     }
 
     @Test
+    void paymentSucceeded_yeniIl2027SkipsOneShotRedemption() {
+        UUID campaignId = UUID.fromString("3fa85f64-5717-4562-b3fc-2c963f66afa6");
+        when(pricingCampaignService.isYeniIlCampaign(campaignId)).thenReturn(true);
+
+        listener.consumePaymentEvent(
+                "{\"eventType\":\"PAYMENT_SUCCEEDED\",\"orderId\":\"ord_1\",\"userId\":9,"
+                        + "\"campaignId\":\"" + campaignId + "\"}");
+
+        verify(pricingCampaignService, never()).markRedeemed(anyLong(), any(), anyString());
+    }
+
+    @Test
     void paymentSucceeded_fallsBackToOrderSnapshot() {
         UUID campaignId = UUID.fromString("3fa85f64-5717-4562-b3fc-2c963f66afa6");
         Order order = Order.builder().orderId("ord_2").userId(5L).pricingCampaignId(campaignId).build();

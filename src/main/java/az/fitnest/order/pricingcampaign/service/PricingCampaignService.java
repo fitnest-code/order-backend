@@ -1,6 +1,8 @@
 package az.fitnest.order.pricingcampaign.service;
 
 import az.fitnest.order.util.PriceResolver;
+import az.fitnest.order.model.entity.PackageOption;
+import az.fitnest.order.model.entity.Subscription;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.entity.promo.PromoGrantStatus;
 import az.fitnest.order.pricingcampaign.dto.*;
@@ -8,6 +10,7 @@ import az.fitnest.order.pricingcampaign.entity.PricingCampaign;
 import az.fitnest.order.pricingcampaign.entity.PricingCampaignStatus;
 import az.fitnest.order.pricingcampaign.repository.PricingCampaignRedemptionRepository;
 import az.fitnest.order.pricingcampaign.repository.PricingCampaignRepository;
+import az.fitnest.order.repository.SubscriptionFreezeRepository;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
 import az.fitnest.order.repository.SubscriptionRepository;
 import az.fitnest.order.repository.promo.PromoCampaignRepository;
@@ -17,7 +20,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -33,10 +40,15 @@ public class PricingCampaignService {
     private static final List<String> ACTIVE_OR_FROZEN = List.of("ACTIVE", "FROZEN");
     // PENDING = a purchase already queued behind the running subscription.
     private static final List<String> QUEUED = List.of("PENDING");
+    public static final String YENI_IL_2027_CODE = "yeni_il_2027";
+    private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
+    private static final OffsetDateTime YENI_IL_2027_ELIGIBILITY_CUTOFF =
+            OffsetDateTime.of(2027, 1, 31, 23, 59, 59, 0, ZoneOffset.ofHours(4));
 
     private final PricingCampaignRepository campaignRepository;
     private final PricingCampaignRedemptionRepository redemptionRepository;
     private final SubscriptionRepository subscriptionRepository;
+    private final SubscriptionFreezeRepository subscriptionFreezeRepository;
     private final SubscriptionPackageRepository packageRepository;
     private final PromoCampaignRepository promoCampaignRepository;
     private final PromoGrantRepository promoGrantRepository;
@@ -57,7 +69,12 @@ public class PricingCampaignService {
 
     @Transactional(readOnly = true)
     public Optional<ActivePricingCampaignDto> findActiveForUser(Long userId, String language) {
-        return findActiveCampaign().map(c -> toDto(c, userId, hasActiveOrFrozenSub(userId), language));
+        return findActiveCampaign().flatMap(c -> {
+            if (isYeniIlCampaign(c) && !isEligibleForCampaign(c, userId)) {
+                return Optional.empty();
+            }
+            return Optional.of(toDto(c, userId, hasActiveOrFrozenSub(userId), language));
+        });
     }
 
     /**
@@ -77,7 +94,7 @@ public class PricingCampaignService {
     /** Campaign whose discount may actually be applied to this user right now (active, eligible, not yet used). */
     @Transactional(readOnly = true)
     public Optional<PricingCampaign> applicableCampaign(Long userId) {
-        return findActiveCampaign().filter(c -> userId == null || canUse(c, userId));
+        return findActiveCampaign().filter(c -> canUse(c, userId));
     }
 
     @Transactional(readOnly = true)
@@ -106,6 +123,27 @@ public class PricingCampaignService {
                 applied, applied ? campaign.getId() : null);
     }
 
+    /**
+     * Price-derived campaign pricing (Yeni il 2027): percent is derived from admin-set discounted campaign price and window.
+     * Falls back to legacy percent-based campaign discounts for other campaigns.
+     */
+    public PricingDto computePricing(PackageOption option, PricingCampaign campaign, Long userId) {
+        BigDecimal list = PricingMath.round2(PriceResolver.listPrice(option));
+        int months = option.getDurationMonths() != null ? option.getDurationMonths() : 1;
+        if (campaign != null && isYeniIlCampaign(campaign)) {
+            BigDecimal discounted = resolveDiscountedPrice(option, campaign, userId, OffsetDateTime.now());
+            BigDecimal percent = derivePercent(list, discounted);
+            boolean applied = discounted != null && percent != null && percent.signum() > 0;
+            BigDecimal fin = applied ? PricingMath.round2(discounted) : list;
+            BigDecimal pct = applied ? percent : BigDecimal.ZERO;
+            return new PricingDto(list, fin, PricingMath.savedAmount(list, fin), pct,
+                    PricingMath.perMonth(fin, months), PricingMath.perMonth(list, months),
+                    applied, applied ? campaign.getId() : null);
+        }
+        Long packageId = option.getSubscriptionPackage() != null ? option.getSubscriptionPackage().getId() : null;
+        return computePricing(list, months, campaign, packageId);
+    }
+
     /** Idempotent: a duplicate (campaign, user) is silently ignored by the DB. Refunds never reverse it. */
     @Transactional
     public void markRedeemed(Long userId, UUID campaignId, String orderId) {
@@ -121,23 +159,30 @@ public class PricingCampaignService {
     public SubscriptionHomeStateDto homeState(Long userId, String language) {
         Optional<PricingCampaign> campaign = findActiveCampaign();
         boolean hasSub = hasActiveOrFrozenSub(userId);
-        ActivePricingCampaignDto dto = campaign.map(c -> toDto(c, userId, hasSub, language)).orElse(null);
         PricingCampaign pricingBasis = campaign.filter(c -> canUse(c, userId)).orElse(null);
+        ActivePricingCampaignDto dto = campaign
+                .filter(c -> !isYeniIlCampaign(c) || isEligibleForCampaign(c, userId))
+                .map(c -> toDto(c, userId, hasSub, language))
+                .orElse(null);
         return new SubscriptionHomeStateDto(hasSub, dto != null && dto.showCountdown(), dto,
                 startingFrom(pricingBasis), dto != null ? dto.nextPurchaseOffer() : null);
     }
 
     private ActivePricingCampaignDto toDto(PricingCampaign c, Long userId, boolean hasActiveOrFrozenSub, String language) {
-        boolean used = userId != null && usedByUser(c.getId(), userId);
-        boolean eligible = userId == null || PricingMath.isEligible(hasBakcell20Grant(userId));
+        boolean yeniIl = isYeniIlCampaign(c);
+        boolean used = !yeniIl && userId != null && usedByUser(c.getId(), userId);
+        boolean eligible = isEligibleForCampaign(c, userId);
         boolean pending = userId != null && subscriptionRepository.existsByUserIdAndStatusIn(userId, QUEUED);
         List<PricingDiscountDto> tiers = c.getDiscounts().stream()
                 .map(d -> new PricingDiscountDto(d.getMonths(), d.getPercent(), d.getPackageId())).toList();
-        NextPurchaseOfferDto offer = new NextPurchaseOfferDto(
-                PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used), c.getId(), tiers);
+        boolean nextPurchase = yeniIl ? false : PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used);
+        NextPurchaseOfferDto offer = new NextPurchaseOfferDto(nextPurchase, c.getId(), tiers);
+        boolean showCountdown = yeniIl
+                ? isInLast7Days(java.time.OffsetDateTime.now(), c.getEndsAt()) && eligible
+                : PricingMath.showCountdown(true, hasActiveOrFrozenSub, java.time.OffsetDateTime.now(), c.getEndsAt());
         return new ActivePricingCampaignDto(c.getId(), c.getCode(), c.getType(), c.getStartsAt(), c.getEndsAt(),
                 c.getMaxPercent(), tiers, eligible, used,
-                PricingMath.showCountdown(true, hasActiveOrFrozenSub, java.time.OffsetDateTime.now(), c.getEndsAt()), offer,
+                showCountdown, offer,
                 pickLocalized(language, c.getNameAz(), c.getNameRu(), c.getNameEn()),
                 pickLocalized(language, c.getBannerTitleAz(), c.getBannerTitleRu(), c.getBannerTitleEn()),
                 firstNonBlank(pickLocalized(language, c.getBannerImageUrlAz(), c.getBannerImageUrlRu(), c.getBannerImageUrlEn()), c.getBannerImageUrl()),
@@ -162,7 +207,10 @@ public class PricingCampaignService {
     }
 
     private boolean canUse(PricingCampaign c, Long userId) {
-        return PricingMath.isEligible(hasBakcell20Grant(userId)) && !usedByUser(c.getId(), userId);
+        if (isYeniIlCampaign(c)) {
+            return isEligibleForCampaign(c, userId);
+        }
+        return PricingMath.isEligible(hasBakcell20Grant(userId)) && (userId == null || !usedByUser(c.getId(), userId));
     }
 
     private boolean hasActiveOrFrozenSub(Long userId) {
@@ -184,18 +232,144 @@ public class PricingCampaignService {
                 .orElse(false);
     }
 
+    static boolean isYeniIlCampaign(PricingCampaign campaign) {
+        return campaign != null && campaign.getCode() != null
+                && YENI_IL_2027_CODE.equalsIgnoreCase(campaign.getCode().trim());
+    }
+
+    /** Price-derived campaigns are governed by subscription eligibility, not a one-shot redemption row. */
+    public boolean isYeniIlCampaign(UUID campaignId) {
+        return campaignId != null && campaignRepository.findById(campaignId)
+                .map(PricingCampaignService::isYeniIlCampaign).orElse(false);
+    }
+
+    static boolean isCampaignWindowActive(PricingCampaign campaign, OffsetDateTime now) {
+        if (campaign == null || campaign.getStartsAt() == null || campaign.getEndsAt() == null) return false;
+        OffsetDateTime n = now != null ? now : OffsetDateTime.now();
+        return !n.isBefore(campaign.getStartsAt()) && !n.isAfter(campaign.getEndsAt());
+    }
+
+    static boolean isInLast7Days(OffsetDateTime now, OffsetDateTime endsAt) {
+        if (now == null || endsAt == null) return false;
+        OffsetDateTime showFrom = endsAt.minusDays(7);
+        return !now.isBefore(showFrom) && !now.isAfter(endsAt);
+    }
+
+    public boolean isPriceDerivedCampaign(PricingCampaign campaign) {
+        return isYeniIlCampaign(campaign);
+    }
+
+    public boolean isEligibleForCampaign(PricingCampaign campaign, Long userId) {
+        if (campaign == null) return false;
+        if (isYeniIlCampaign(campaign)) {
+            return userId != null && isEligibleBySubscriptionEnd(userId);
+        }
+        return userId == null || PricingMath.isEligible(hasBakcell20Grant(userId));
+    }
+
+    /** No active/frozen sub, or one ending by 31.01.2027 23:59:59 Baku time, qualifies. */
+    boolean isEligibleBySubscriptionEnd(Long userId) {
+        return subscriptionRepository.findByUserId(userId).stream()
+                .filter(sub -> sub != null && sub.getStatus() != null)
+                .filter(sub -> {
+                    String status = sub.getStatus().trim().toUpperCase();
+                    return "ACTIVE".equals(status) || "FROZEN".equals(status);
+                })
+                .noneMatch(sub -> {
+                    LocalDateTime effectiveEnd = effectiveSubscriptionEnd(sub);
+                    return effectiveEnd != null
+                            && effectiveEnd.atZone(BAKU).toOffsetDateTime().isAfter(YENI_IL_2027_ELIGIBILITY_CUTOFF);
+                });
+    }
+
+    private LocalDateTime effectiveSubscriptionEnd(Subscription sub) {
+        if ("FROZEN".equalsIgnoreCase(String.valueOf(sub.getStatus()).trim())) {
+            Optional<az.fitnest.order.model.entity.SubscriptionFreeze> activeFreeze =
+                    subscriptionFreezeRepository.findBySubscriptionIdAndStatus(sub.getSubscriptionId(), az.fitnest.order.model.enums.FreezeStatus.ACTIVE);
+            if (activeFreeze.isPresent()) {
+                az.fitnest.order.model.entity.SubscriptionFreeze freeze = activeFreeze.get();
+                if (freeze.getExpiryBefore() != null && freeze.getRequestedDays() > 0) {
+                    return freeze.getExpiryBefore().plusDays(freeze.getRequestedDays());
+                }
+                if (freeze.getExpiryAfter() != null) return freeze.getExpiryAfter();
+                if (freeze.getPlanEndAt() != null && freeze.getExpiryBefore() != null) {
+                    // Conservative fallback: projected extension by planned freeze length.
+                    long days = java.time.temporal.ChronoUnit.DAYS.between(freeze.getStartAt().toLocalDate(), freeze.getPlanEndAt().toLocalDate());
+                    if (days > 0) return freeze.getExpiryBefore().plusDays(days);
+                }
+            }
+        }
+        return sub.getEndAt();
+    }
+
+    public boolean isCampaignDiscountActive(PackageOption option, OffsetDateTime now) {
+        if (option == null || option.getCampaignPriceDiscounted() == null
+                || option.getDiscountStartAt() == null || option.getDiscountEndAt() == null) {
+            return false;
+        }
+        OffsetDateTime n = now != null ? now : OffsetDateTime.now();
+        return !n.isBefore(option.getDiscountStartAt()) && !n.isAfter(option.getDiscountEndAt());
+    }
+
+    public BigDecimal resolveDiscountedPrice(PackageOption option, PricingCampaign campaign, Long userId, OffsetDateTime now) {
+        if (option == null || campaign == null || !isYeniIlCampaign(campaign)) return null;
+        if (!isCampaignWindowActive(campaign, now)) return null;
+        if (!isEligibleForCampaign(campaign, userId)) return null;
+        if (option.getDurationMonths() == null || option.getDurationMonths() == 1) return null;
+        if (!isCampaignDiscountActive(option, now)) return null;
+        BigDecimal base = option.getPriceStandard();
+        BigDecimal discounted = option.getCampaignPriceDiscounted();
+        if (base == null || discounted == null) return null;
+        if (discounted.compareTo(BigDecimal.ZERO) <= 0 || discounted.compareTo(base) >= 0) return null;
+        return discounted;
+    }
+
+    public BigDecimal derivePercent(BigDecimal basePrice, BigDecimal discountedPrice) {
+        if (basePrice == null || discountedPrice == null || basePrice.compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        if (discountedPrice.compareTo(BigDecimal.ZERO) <= 0 || discountedPrice.compareTo(basePrice) >= 0) {
+            return null;
+        }
+        return basePrice.subtract(discountedPrice)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(basePrice, 0, RoundingMode.HALF_UP);
+    }
+
     private StartingFromDto startingFrom(PricingCampaign campaign) {
         record Candidate(PricingDto pricing, int months, String currency) {}
         return packageRepository.findByIsActiveTrueWithOptions().stream()
                 .flatMap(p -> p.getOptions().stream()
                         .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && PriceResolver.listPrice(o) != null
                                 && o.getDurationMonths() != null && o.getDurationMonths() > 0)
-                        .map(o -> new Candidate(computePricing(PriceResolver.listPrice(o), o.getDurationMonths(), campaign, p.getId()),
-                                o.getDurationMonths(), currencyOf(p))))
+                        .map(o -> {
+                            PricingDto pricing = (campaign != null && isYeniIlCampaign(campaign))
+                                    ? computePricingForDisplayWindow(o, campaign)
+                                    : computePricing(PriceResolver.listPrice(o), o.getDurationMonths(), campaign, p.getId());
+                            return new Candidate(pricing, o.getDurationMonths(), currencyOf(p));
+                        }))
                 .min(Comparator.comparing(c -> c.pricing().monthlyPrice()))
                 .map(c -> new StartingFromDto(c.pricing().monthlyPrice(), c.pricing().monthlyListPrice(),
                         c.months(), c.currency()))
                 .orElse(null);
+    }
+
+    /**
+     * Display-only pricing for Yeni il campaign window (no per-user eligibility), used for startingFrom teaser.
+     */
+    private PricingDto computePricingForDisplayWindow(PackageOption option, PricingCampaign campaign) {
+        BigDecimal list = PricingMath.round2(PriceResolver.listPrice(option));
+        int months = option.getDurationMonths() != null ? option.getDurationMonths() : 1;
+        boolean windowActive = isCampaignWindowActive(campaign, OffsetDateTime.now());
+        boolean optionWindowActive = isCampaignDiscountActive(option, OffsetDateTime.now());
+        BigDecimal discounted = (windowActive && optionWindowActive) ? option.getCampaignPriceDiscounted() : null;
+        BigDecimal percent = derivePercent(list, discounted);
+        boolean applied = discounted != null && percent != null && percent.signum() > 0 && months != 1;
+        BigDecimal fin = applied ? PricingMath.round2(discounted) : list;
+        BigDecimal pct = applied ? percent : BigDecimal.ZERO;
+        return new PricingDto(list, fin, PricingMath.savedAmount(list, fin), pct,
+                PricingMath.perMonth(fin, months), PricingMath.perMonth(list, months),
+                applied, applied ? campaign.getId() : null);
     }
 
     private static String currencyOf(SubscriptionPackage p) {

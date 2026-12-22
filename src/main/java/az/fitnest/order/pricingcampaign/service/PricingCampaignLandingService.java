@@ -59,7 +59,9 @@ public class PricingCampaignLandingService {
     @Transactional(readOnly = true)
     public Optional<CampaignLandingDto> findActiveLanding(Long userId, String language) {
         String locale = normalizeLocale(language);
-        return campaignService.findActiveCampaign().map(c -> build(c, userId, locale));
+        return campaignService.findActiveCampaign()
+                .filter(c -> !campaignService.isPriceDerivedCampaign(c) || campaignService.isEligibleForCampaign(c, userId))
+                .map(c -> build(c, userId, locale));
     }
 
     private CampaignLandingDto build(PricingCampaign c, Long userId, String locale) {
@@ -87,7 +89,7 @@ public class PricingCampaignLandingService {
 
         return new CampaignLandingDto(c.getId(), c.getCode(), resolvedLocale, c.getStartsAt(), c.getEndsAt(),
                 c.getMaxPercent(), state.eligible(), state.usedByUser(), header,
-                buildOptions(c, copy.getOptionLabelTemplate(), vars, locale),
+                buildOptions(c, copy.getOptionLabelTemplate(), vars, locale, userId),
                 terms, cta);
     }
 
@@ -153,7 +155,7 @@ public class PricingCampaignLandingService {
     }
 
     private List<Option> buildOptions(PricingCampaign c, String labelTemplate, Map<String, String> vars,
-                                      String locale) {
+                                      String locale, Long userId) {
         List<SubscriptionPackage> packages = packageRepository.findByIsActiveTrueOrdered();
         Map<Integer, java.math.BigDecimal> maxPercentByMonth = c.getDiscounts().stream()
                 .filter(d -> d.getMonths() != null && d.getMonths() > 0
@@ -162,9 +164,14 @@ public class PricingCampaignLandingService {
                         PricingCampaignDiscount::getMonths,
                         PricingCampaignDiscount::getPercent,
                         (a, b) -> a.compareTo(b) >= 0 ? a : b));
-        return maxPercentByMonth.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(e -> toOption(e.getKey(), e.getValue(), c, packages, labelTemplate, vars, locale))
+        List<Integer> months = new java.util.ArrayList<>(maxPercentByMonth.keySet());
+        if (months.isEmpty() && campaignService.isPriceDerivedCampaign(c)) {
+            months.addAll(List.of(3, 6, 12));
+        }
+        return months.stream()
+                .distinct()
+                .sorted()
+                .map(m -> toOption(m, maxPercentByMonth.getOrDefault(m, java.math.BigDecimal.ZERO), c, packages, labelTemplate, vars, locale, userId))
                 // A tier nobody sells (no active package has that month option) would be a dead row in the UI.
                 .filter(o -> !o.packages().isEmpty())
                 .toList();
@@ -172,26 +179,31 @@ public class PricingCampaignLandingService {
 
     private Option toOption(int months, java.math.BigDecimal displayPercent, PricingCampaign c,
                             List<SubscriptionPackage> packages, String labelTemplate,
-                            Map<String, String> vars, String locale) {
+                            Map<String, String> vars, String locale, Long userId) {
         List<PackagePrice> prices = packages.stream()
                 .flatMap(p -> p.getOptions().stream()
                         .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && PriceResolver.listPrice(o) != null
                                 && o.getDurationMonths() != null && o.getDurationMonths() == months)
                         .sorted(Comparator.comparing(PackageOption::getId))
-                        .map(o -> toPackagePrice(p, o, c, months, locale)))
+                        .map(o -> toPackagePrice(p, o, c, locale, userId)))
                 .toList();
-        String percent = plain(displayPercent);
+        java.math.BigDecimal effectivePercent = prices.stream()
+                .map(PackagePrice::discountPercent)
+                .filter(v -> v != null && v.signum() > 0)
+                .max(java.math.BigDecimal::compareTo)
+                .orElse(displayPercent != null ? displayPercent : java.math.BigDecimal.ZERO);
+        String percent = plain(effectivePercent);
         String label = labelTemplate == null ? null : render(labelTemplate, merge(vars,
                 Map.of("months", String.valueOf(months), "percent", percent)));
         // new BigDecimal(plain) avoids Jackson emitting "2E+1" for a stripped 20.00.
         return new Option(months, new BigDecimal(percent), label, prices);
     }
 
-    private PackagePrice toPackagePrice(SubscriptionPackage p, PackageOption o, PricingCampaign c, int months,
-                                        String locale) {
-        // Priced against the campaign itself (not "applicable for user"): the landing advertises the BF price;
-        // eligible/usedByUser tell mobile whether it is payable, and checkout preview stays authoritative.
-        PricingDto pricing = campaignService.computePricing(PriceResolver.listPrice(o), months, c, p.getId());
+    private PackagePrice toPackagePrice(SubscriptionPackage p, PackageOption o, PricingCampaign c,
+                                        String locale, Long userId) {
+        // For price-derived campaigns (Yeni il 2027) pricing is derived from admin-set discounted price + eligibility/window.
+        // For legacy percent campaigns this keeps existing behaviour.
+        PricingDto pricing = campaignService.computePricing(o, c, userId);
         return new PackagePrice(p.getId(), o.getId(), localizedName(p, locale), pricing.listPrice(),
                 pricing.finalPrice(), pricing.savedAmount(), p.getCurrency() != null ? p.getCurrency() : "AZN",
                 pricing.discountPercent(), pricing.campaignApplied());

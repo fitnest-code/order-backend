@@ -27,18 +27,18 @@ public class PricingPackageCatalogV4Service {
         // Resolve once: the same campaign applies to every option on this response.
         PricingCampaign campaign = campaignService.applicableCampaign(userId).orElse(null);
         return packageRepository.findByIsActiveTrueOrdered().stream()
-                .map(p -> toDto(p, campaign))
+                .map(p -> toDto(p, campaign, userId))
                 .toList();
     }
 
-    private PackageV4Dto toDto(SubscriptionPackage p, PricingCampaign campaign) {
+    private PackageV4Dto toDto(SubscriptionPackage p, PricingCampaign campaign, Long userId) {
         List<PackageOptionV4Dto> options = p.getOptions().stream()
                 .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && PriceResolver.listPrice(o) != null
                         && o.getDurationMonths() != null && o.getDurationMonths() > 0)
                 .sorted(Comparator.comparing(PackageOption::getDurationMonths))
-                // List price is priceStandard only; priceDiscounted is a legacy field Black Friday ignores.
+                // List price is priceStandard only; campaign discount is derived from admin-set campaign price window when applicable.
                 .map(o -> new PackageOptionV4Dto(o.getId(), o.getDurationMonths(),
-                        campaignService.computePricing(PriceResolver.listPrice(o), o.getDurationMonths(), campaign, p.getId())))
+                        campaignService.computePricing(o, campaign, userId)))
                 .toList();
         return new PackageV4Dto(p.getId(), p.getName(), p.getCurrency(), p.getSortOrder(), options);
     }
