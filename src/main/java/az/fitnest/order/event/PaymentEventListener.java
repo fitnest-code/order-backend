@@ -173,6 +173,10 @@ public class PaymentEventListener {
         if (campaignId == null || userId == null) {
             return;
         }
+        // Yeni il 2027 has no separate "used once" record: eligibility comes from the subscription end date.
+        if (pricingCampaignService.isYeniIlCampaign(campaignId)) {
+            return;
+        }
         pricingCampaignService.markRedeemed(userId, campaignId, orderId);
         log.info("Pricing campaign {} redeemed for user {} order {}", campaignId, userId, orderId);
     }

@@ -66,8 +66,8 @@ public class PricingCampaignLandingService {
 
     private CampaignLandingDto build(PricingCampaign c, Long userId, String locale) {
         ActivePricingCampaignDto state = campaignService.describe(c, userId, locale);
-        // DB rows are preferred (ops-editable). If Flyway/seed never ran â€” DEV once had an empty
-        // Hibernate-created table â€” fall back to built-in design copy so mobile never gets header:{}.
+        // DB rows are preferred (ops-editable). If Flyway/seed never ran — DEV once had an empty
+        // Hibernate-created table — fall back to built-in design copy so mobile never gets header:{}.
         PricingCampaignLandingI18n copy = findCopy(c, locale).orElseGet(() -> {
             log.warn("pricing_campaign_landing_i18n missing for campaign={} locale={}; using built-in copy",
                     c.getCode(), locale);
@@ -119,7 +119,7 @@ public class PricingCampaignLandingService {
                 i.setSubtitle("Get {monthsList} month memberships at the {name} price.");
                 i.setOptionLabelTemplate("Get {months} months - {percent} % off");
                 i.setCtaTitle("Choose your plan");
-                i.setTermsJson("[\"Campaign is valid {startsAt}â€“{endsAt} ({endsAt} {endsAtTime}, Baku time).\","
+                i.setTermsJson("[\"Campaign is valid {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Baku time).\","
                         + "\"1-month subscriptions are not included.\","
                         + "\"Each user can use the offer once.\","
                         + "\"FitCoin is applied to the discounted amount.\","
@@ -127,28 +127,28 @@ public class PricingCampaignLandingService {
             }
             case "ru" -> {
                 i.setTitle("{name}");
-                i.setHeadline("Ð¡ÐºÐ¸Ð´ÐºÐ¸ Ð´Ð¾ {maxPercent}%!");
-                i.setSubtitle("ÐŸÑ€Ð¸Ð¾Ð±Ñ€ÐµÑ‚Ð°Ð¹Ñ‚Ðµ Ð°Ð±Ð¾Ð½ÐµÐ¼ÐµÐ½Ñ‚Ñ‹ Ð½Ð° {monthsList} Ð¼ÐµÑ. Ð¿Ð¾ Ñ†ÐµÐ½Ðµ ÐºÐ°Ð¼Ð¿Ð°Ð½Ð¸Ð¸ Â«{name}Â».");
-                i.setOptionLabelTemplate("ÐšÑƒÐ¿Ð¸Ñ‚ÑŒ Ð½Ð° {months} Ð¼ÐµÑ. - ÑÐºÐ¸Ð´ÐºÐ° {percent} %");
-                i.setCtaTitle("Ð’Ñ‹Ð±Ñ€Ð°Ñ‚ÑŒ Ð¿Ð»Ð°Ð½");
-                i.setTermsJson("[\"ÐÐºÑ†Ð¸Ñ Ð´ÐµÐ¹ÑÑ‚Ð²ÑƒÐµÑ‚ {startsAt}â€“{endsAt} ({endsAt} {endsAtTime}, Ð²Ñ€ÐµÐ¼Ñ Ð‘Ð°ÐºÑƒ).\","
-                        + "\"ÐœÐµÑÑÑ‡Ð½Ð°Ñ Ð¿Ð¾Ð´Ð¿Ð¸ÑÐºÐ° Ð² Ð°ÐºÑ†Ð¸ÑŽ Ð½Ðµ Ð²Ñ…Ð¾Ð´Ð¸Ñ‚.\","
-                        + "\"ÐšÐ°Ð¶Ð´Ñ‹Ð¹ Ð¿Ð¾Ð»ÑŒÐ·Ð¾Ð²Ð°Ñ‚ÐµÐ»ÑŒ Ð¼Ð¾Ð¶ÐµÑ‚ Ð²Ð¾ÑÐ¿Ð¾Ð»ÑŒÐ·Ð¾Ð²Ð°Ñ‚ÑŒÑÑ Ð¾Ð´Ð¸Ð½ Ñ€Ð°Ð·.\","
-                        + "\"FitCoin Ð¿Ñ€Ð¸Ð¼ÐµÐ½ÑÐµÑ‚ÑÑ Ðº ÑÑƒÐ¼Ð¼Ðµ ÑÐ¾ ÑÐºÐ¸Ð´ÐºÐ¾Ð¹.\","
-                        + "\"Ð¡ÐºÐ¸Ð´ÐºÐ° Ð¿Ñ€Ð¸Ð¼ÐµÐ½ÑÐµÑ‚ÑÑ Ð°Ð²Ñ‚Ð¾Ð¼Ð°Ñ‚Ð¸Ñ‡ÐµÑÐºÐ¸ Ð¿Ñ€Ð¸ Ð¾Ð¿Ð»Ð°Ñ‚Ðµ.\"]");
+                i.setHeadline("Скидки до {maxPercent}%!");
+                i.setSubtitle("Приобретайте абонементы на {monthsList} мес. по цене кампании «{name}».");
+                i.setOptionLabelTemplate("Купить на {months} мес. - скидка {percent} %");
+                i.setCtaTitle("Выбрать план");
+                i.setTermsJson("[\"Акция действует {startsAt}–{endsAt} ({endsAt} {endsAtTime}, время Баку).\","
+                        + "\"Месячная подписка в акцию не входит.\","
+                        + "\"Каждый пользователь может воспользоваться один раз.\","
+                        + "\"FitCoin применяется к сумме со скидкой.\","
+                        + "\"Скидка применяется автоматически при оплате.\"]");
             }
             default -> {
                 i.setLocale(FALLBACK_LOCALE);
                 i.setTitle("{name}");
-                i.setHeadline("{maxPercent}%-dÉ™k endirim!");
-                i.setSubtitle("{monthsList} aylÄ±q abunÉ™liklÉ™ri {name} qiymÉ™ti ilÉ™ al.");
-                i.setOptionLabelTemplate("{months} aylÄ±q al - {percent} % endirim");
-                i.setCtaTitle("PlanÄ±nÄ± seÃ§");
-                i.setTermsJson("[\"Kampaniya {startsAt}â€“{endsAt} ({endsAt} {endsAtTime}, BakÄ± vaxtÄ±) keÃ§É™rlidir.\","
-                        + "\"1 aylÄ±q abunÉ™lik kampaniyaya daxil deyil.\","
-                        + "\"HÉ™r istifadÉ™Ã§i 1 dÉ™fÉ™ yararlana bilÉ™r.\","
-                        + "\"FitCoin endirimli mÉ™blÉ™ÄŸÉ™ tÉ™tbiq olunur.\","
-                        + "\"Endirim Ã¶dÉ™niÅŸ zamanÄ± avtomatik tÉ™tbiq olunur.\"]");
+                i.setHeadline("{maxPercent}%-dək endirim!");
+                i.setSubtitle("{monthsList} aylıq abunəlikləri {name} qiyməti ilə al.");
+                i.setOptionLabelTemplate("{months} aylıq al - {percent} % endirim");
+                i.setCtaTitle("Planını seç");
+                i.setTermsJson("[\"Kampaniya {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Bakı vaxtı) keçərlidir.\","
+                        + "\"1 aylıq abunəlik kampaniyaya daxil deyil.\","
+                        + "\"Hər istifadəçi 1 dəfə yararlana bilər.\","
+                        + "\"FitCoin endirimli məbləğə tətbiq olunur.\","
+                        + "\"Endirim ödəniş zamanı avtomatik tətbiq olunur.\"]");
             }
         }
         return i;

@@ -237,6 +237,12 @@ public class PricingCampaignService {
                 && YENI_IL_2027_CODE.equalsIgnoreCase(campaign.getCode().trim());
     }
 
+    /** Price-derived campaigns are governed by subscription eligibility, not a one-shot redemption row. */
+    public boolean isYeniIlCampaign(UUID campaignId) {
+        return campaignId != null && campaignRepository.findById(campaignId)
+                .map(PricingCampaignService::isYeniIlCampaign).orElse(false);
+    }
+
     static boolean isCampaignWindowActive(PricingCampaign campaign, OffsetDateTime now) {
         if (campaign == null || campaign.getStartsAt() == null || campaign.getEndsAt() == null) return false;
         OffsetDateTime n = now != null ? now : OffsetDateTime.now();
@@ -261,32 +267,19 @@ public class PricingCampaignService {
         return userId == null || PricingMath.isEligible(hasBakcell20Grant(userId));
     }
 
+    /** No active/frozen sub, or one ending by 31.01.2027 23:59:59 Baku time, qualifies. */
     boolean isEligibleBySubscriptionEnd(Long userId) {
-        List<Subscription> subs = subscriptionRepository.findByUserId(userId);
-        boolean hasRelevant = false;
-        for (Subscription sub : subs) {
-            if (sub == null || sub.getStatus() == null) continue;
-            String status = sub.getStatus().trim().toUpperCase();
-            if (!"ACTIVE".equals(status) && !"FROZEN".equals(status)) continue;
-            hasRelevant = true;
-            LocalDateTime effectiveEnd = effectiveSubscriptionEnd(sub);
-            if (effectiveEnd == null) return true;
-            OffsetDateTime effectiveEndBaku = effectiveEnd.atZone(BAKU).toOffsetDateTime();
-            if (effectiveEndBaku.isAfter(YENI_IL_2027_ELIGIBILITY_CUTOFF)) {
-                return false;
-            }
-        }
-        // No active/frozen subscription => eligible (no sub / expired only).
-        return !hasRelevant || hasNoCurrentActiveOrFrozen(subs);
-    }
-
-    private boolean hasNoCurrentActiveOrFrozen(List<Subscription> subs) {
-        for (Subscription sub : subs) {
-            if (sub == null || sub.getStatus() == null) continue;
-            String status = sub.getStatus().trim().toUpperCase();
-            if ("ACTIVE".equals(status) || "FROZEN".equals(status)) return false;
-        }
-        return true;
+        return subscriptionRepository.findByUserId(userId).stream()
+                .filter(sub -> sub != null && sub.getStatus() != null)
+                .filter(sub -> {
+                    String status = sub.getStatus().trim().toUpperCase();
+                    return "ACTIVE".equals(status) || "FROZEN".equals(status);
+                })
+                .noneMatch(sub -> {
+                    LocalDateTime effectiveEnd = effectiveSubscriptionEnd(sub);
+                    return effectiveEnd != null
+                            && effectiveEnd.atZone(BAKU).toOffsetDateTime().isAfter(YENI_IL_2027_ELIGIBILITY_CUTOFF);
+                });
     }
 
     private LocalDateTime effectiveSubscriptionEnd(Subscription sub) {
