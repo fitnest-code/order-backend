@@ -59,13 +59,15 @@ public class PricingCampaignLandingService {
     @Transactional(readOnly = true)
     public Optional<CampaignLandingDto> findActiveLanding(Long userId, String language) {
         String locale = normalizeLocale(language);
-        return campaignService.findActiveCampaign().map(c -> build(c, userId, locale));
+        return campaignService.findActiveCampaign()
+                .filter(c -> !campaignService.isPriceDerivedCampaign(c) || campaignService.isEligibleForCampaign(c, userId))
+                .map(c -> build(c, userId, locale));
     }
 
     private CampaignLandingDto build(PricingCampaign c, Long userId, String locale) {
         ActivePricingCampaignDto state = campaignService.describe(c, userId, locale);
-        // DB rows are preferred (ops-editable). If Flyway/seed never ran — DEV once had an empty
-        // Hibernate-created table — fall back to built-in design copy so mobile never gets header:{}.
+        // DB rows are preferred (ops-editable). If Flyway/seed never ran â€” DEV once had an empty
+        // Hibernate-created table â€” fall back to built-in design copy so mobile never gets header:{}.
         PricingCampaignLandingI18n copy = findCopy(c, locale).orElseGet(() -> {
             log.warn("pricing_campaign_landing_i18n missing for campaign={} locale={}; using built-in copy",
                     c.getCode(), locale);
@@ -87,7 +89,7 @@ public class PricingCampaignLandingService {
 
         return new CampaignLandingDto(c.getId(), c.getCode(), resolvedLocale, c.getStartsAt(), c.getEndsAt(),
                 c.getMaxPercent(), state.eligible(), state.usedByUser(), header,
-                buildOptions(c, copy.getOptionLabelTemplate(), vars, locale),
+                buildOptions(c, copy.getOptionLabelTemplate(), vars, locale, userId),
                 terms, cta);
     }
 
@@ -117,7 +119,7 @@ public class PricingCampaignLandingService {
                 i.setSubtitle("Get {monthsList} month memberships at the {name} price.");
                 i.setOptionLabelTemplate("Get {months} months - {percent} % off");
                 i.setCtaTitle("Choose your plan");
-                i.setTermsJson("[\"Campaign is valid {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Baku time).\","
+                i.setTermsJson("[\"Campaign is valid {startsAt}â€“{endsAt} ({endsAt} {endsAtTime}, Baku time).\","
                         + "\"1-month subscriptions are not included.\","
                         + "\"Each user can use the offer once.\","
                         + "\"FitCoin is applied to the discounted amount.\","
@@ -125,35 +127,35 @@ public class PricingCampaignLandingService {
             }
             case "ru" -> {
                 i.setTitle("{name}");
-                i.setHeadline("Скидки до {maxPercent}%!");
-                i.setSubtitle("Приобретайте абонементы на {monthsList} мес. по цене кампании «{name}».");
-                i.setOptionLabelTemplate("Купить на {months} мес. - скидка {percent} %");
-                i.setCtaTitle("Выбрать план");
-                i.setTermsJson("[\"Акция действует {startsAt}–{endsAt} ({endsAt} {endsAtTime}, время Баку).\","
-                        + "\"Месячная подписка в акцию не входит.\","
-                        + "\"Каждый пользователь может воспользоваться один раз.\","
-                        + "\"FitCoin применяется к сумме со скидкой.\","
-                        + "\"Скидка применяется автоматически при оплате.\"]");
+                i.setHeadline("Ð¡ÐºÐ¸Ð´ÐºÐ¸ Ð´Ð¾ {maxPercent}%!");
+                i.setSubtitle("ÐŸÑ€Ð¸Ð¾Ð±Ñ€ÐµÑ‚Ð°Ð¹Ñ‚Ðµ Ð°Ð±Ð¾Ð½ÐµÐ¼ÐµÐ½Ñ‚Ñ‹ Ð½Ð° {monthsList} Ð¼ÐµÑ. Ð¿Ð¾ Ñ†ÐµÐ½Ðµ ÐºÐ°Ð¼Ð¿Ð°Ð½Ð¸Ð¸ Â«{name}Â».");
+                i.setOptionLabelTemplate("ÐšÑƒÐ¿Ð¸Ñ‚ÑŒ Ð½Ð° {months} Ð¼ÐµÑ. - ÑÐºÐ¸Ð´ÐºÐ° {percent} %");
+                i.setCtaTitle("Ð’Ñ‹Ð±Ñ€Ð°Ñ‚ÑŒ Ð¿Ð»Ð°Ð½");
+                i.setTermsJson("[\"ÐÐºÑ†Ð¸Ñ Ð´ÐµÐ¹ÑÑ‚Ð²ÑƒÐµÑ‚ {startsAt}â€“{endsAt} ({endsAt} {endsAtTime}, Ð²Ñ€ÐµÐ¼Ñ Ð‘Ð°ÐºÑƒ).\","
+                        + "\"ÐœÐµÑÑÑ‡Ð½Ð°Ñ Ð¿Ð¾Ð´Ð¿Ð¸ÑÐºÐ° Ð² Ð°ÐºÑ†Ð¸ÑŽ Ð½Ðµ Ð²Ñ…Ð¾Ð´Ð¸Ñ‚.\","
+                        + "\"ÐšÐ°Ð¶Ð´Ñ‹Ð¹ Ð¿Ð¾Ð»ÑŒÐ·Ð¾Ð²Ð°Ñ‚ÐµÐ»ÑŒ Ð¼Ð¾Ð¶ÐµÑ‚ Ð²Ð¾ÑÐ¿Ð¾Ð»ÑŒÐ·Ð¾Ð²Ð°Ñ‚ÑŒÑÑ Ð¾Ð´Ð¸Ð½ Ñ€Ð°Ð·.\","
+                        + "\"FitCoin Ð¿Ñ€Ð¸Ð¼ÐµÐ½ÑÐµÑ‚ÑÑ Ðº ÑÑƒÐ¼Ð¼Ðµ ÑÐ¾ ÑÐºÐ¸Ð´ÐºÐ¾Ð¹.\","
+                        + "\"Ð¡ÐºÐ¸Ð´ÐºÐ° Ð¿Ñ€Ð¸Ð¼ÐµÐ½ÑÐµÑ‚ÑÑ Ð°Ð²Ñ‚Ð¾Ð¼Ð°Ñ‚Ð¸Ñ‡ÐµÑÐºÐ¸ Ð¿Ñ€Ð¸ Ð¾Ð¿Ð»Ð°Ñ‚Ðµ.\"]");
             }
             default -> {
                 i.setLocale(FALLBACK_LOCALE);
                 i.setTitle("{name}");
-                i.setHeadline("{maxPercent}%-dək endirim!");
-                i.setSubtitle("{monthsList} aylıq abunəlikləri {name} qiyməti ilə al.");
-                i.setOptionLabelTemplate("{months} aylıq al - {percent} % endirim");
-                i.setCtaTitle("Planını seç");
-                i.setTermsJson("[\"Kampaniya {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Bakı vaxtı) keçərlidir.\","
-                        + "\"1 aylıq abunəlik kampaniyaya daxil deyil.\","
-                        + "\"Hər istifadəçi 1 dəfə yararlana bilər.\","
-                        + "\"FitCoin endirimli məbləğə tətbiq olunur.\","
-                        + "\"Endirim ödəniş zamanı avtomatik tətbiq olunur.\"]");
+                i.setHeadline("{maxPercent}%-dÉ™k endirim!");
+                i.setSubtitle("{monthsList} aylÄ±q abunÉ™liklÉ™ri {name} qiymÉ™ti ilÉ™ al.");
+                i.setOptionLabelTemplate("{months} aylÄ±q al - {percent} % endirim");
+                i.setCtaTitle("PlanÄ±nÄ± seÃ§");
+                i.setTermsJson("[\"Kampaniya {startsAt}â€“{endsAt} ({endsAt} {endsAtTime}, BakÄ± vaxtÄ±) keÃ§É™rlidir.\","
+                        + "\"1 aylÄ±q abunÉ™lik kampaniyaya daxil deyil.\","
+                        + "\"HÉ™r istifadÉ™Ã§i 1 dÉ™fÉ™ yararlana bilÉ™r.\","
+                        + "\"FitCoin endirimli mÉ™blÉ™ÄŸÉ™ tÉ™tbiq olunur.\","
+                        + "\"Endirim Ã¶dÉ™niÅŸ zamanÄ± avtomatik tÉ™tbiq olunur.\"]");
             }
         }
         return i;
     }
 
     private List<Option> buildOptions(PricingCampaign c, String labelTemplate, Map<String, String> vars,
-                                      String locale) {
+                                      String locale, Long userId) {
         List<SubscriptionPackage> packages = packageRepository.findByIsActiveTrueOrdered();
         Map<Integer, java.math.BigDecimal> maxPercentByMonth = c.getDiscounts().stream()
                 .filter(d -> d.getMonths() != null && d.getMonths() > 0
@@ -162,9 +164,14 @@ public class PricingCampaignLandingService {
                         PricingCampaignDiscount::getMonths,
                         PricingCampaignDiscount::getPercent,
                         (a, b) -> a.compareTo(b) >= 0 ? a : b));
-        return maxPercentByMonth.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(e -> toOption(e.getKey(), e.getValue(), c, packages, labelTemplate, vars, locale))
+        List<Integer> months = new java.util.ArrayList<>(maxPercentByMonth.keySet());
+        if (months.isEmpty() && campaignService.isPriceDerivedCampaign(c)) {
+            months.addAll(List.of(3, 6, 12));
+        }
+        return months.stream()
+                .distinct()
+                .sorted()
+                .map(m -> toOption(m, maxPercentByMonth.getOrDefault(m, java.math.BigDecimal.ZERO), c, packages, labelTemplate, vars, locale, userId))
                 // A tier nobody sells (no active package has that month option) would be a dead row in the UI.
                 .filter(o -> !o.packages().isEmpty())
                 .toList();
@@ -172,26 +179,31 @@ public class PricingCampaignLandingService {
 
     private Option toOption(int months, java.math.BigDecimal displayPercent, PricingCampaign c,
                             List<SubscriptionPackage> packages, String labelTemplate,
-                            Map<String, String> vars, String locale) {
+                            Map<String, String> vars, String locale, Long userId) {
         List<PackagePrice> prices = packages.stream()
                 .flatMap(p -> p.getOptions().stream()
                         .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && PriceResolver.listPrice(o) != null
                                 && o.getDurationMonths() != null && o.getDurationMonths() == months)
                         .sorted(Comparator.comparing(PackageOption::getId))
-                        .map(o -> toPackagePrice(p, o, c, months, locale)))
+                        .map(o -> toPackagePrice(p, o, c, locale, userId)))
                 .toList();
-        String percent = plain(displayPercent);
+        java.math.BigDecimal effectivePercent = prices.stream()
+                .map(PackagePrice::discountPercent)
+                .filter(v -> v != null && v.signum() > 0)
+                .max(java.math.BigDecimal::compareTo)
+                .orElse(displayPercent != null ? displayPercent : java.math.BigDecimal.ZERO);
+        String percent = plain(effectivePercent);
         String label = labelTemplate == null ? null : render(labelTemplate, merge(vars,
                 Map.of("months", String.valueOf(months), "percent", percent)));
         // new BigDecimal(plain) avoids Jackson emitting "2E+1" for a stripped 20.00.
         return new Option(months, new BigDecimal(percent), label, prices);
     }
 
-    private PackagePrice toPackagePrice(SubscriptionPackage p, PackageOption o, PricingCampaign c, int months,
-                                        String locale) {
-        // Priced against the campaign itself (not "applicable for user"): the landing advertises the BF price;
-        // eligible/usedByUser tell mobile whether it is payable, and checkout preview stays authoritative.
-        PricingDto pricing = campaignService.computePricing(PriceResolver.listPrice(o), months, c, p.getId());
+    private PackagePrice toPackagePrice(SubscriptionPackage p, PackageOption o, PricingCampaign c,
+                                        String locale, Long userId) {
+        // For price-derived campaigns (Yeni il 2027) pricing is derived from admin-set discounted price + eligibility/window.
+        // For legacy percent campaigns this keeps existing behaviour.
+        PricingDto pricing = campaignService.computePricing(o, c, userId);
         return new PackagePrice(p.getId(), o.getId(), localizedName(p, locale), pricing.listPrice(),
                 pricing.finalPrice(), pricing.savedAmount(), p.getCurrency() != null ? p.getCurrency() : "AZN",
                 pricing.discountPercent(), pricing.campaignApplied());

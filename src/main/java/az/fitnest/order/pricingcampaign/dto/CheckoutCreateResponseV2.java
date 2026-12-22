@@ -12,4 +12,5 @@ public record CheckoutCreateResponseV2(
         String currency,
         CheckoutPaymentInfoDto payment,
         boolean campaignApplied,
-        UUID campaignId) {}
+        UUID campaignId,
+        BigDecimal savedAmount) {}

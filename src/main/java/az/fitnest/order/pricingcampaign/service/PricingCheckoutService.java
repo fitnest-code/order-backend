@@ -188,8 +188,9 @@ public class PricingCheckoutService {
             paymentInfo = CheckoutPaymentInfoDto.builder().provider(route.provider().wire)
                     .paymentUrl(response.redirect_url()).status(response.status()).build();
         }
+        BigDecimal savedAmount = pricing.campaignApplied() ? pricing.savedAmount() : BigDecimal.ZERO;
         return new CheckoutCreateResponseV2(orderId, "pending_payment", payable, currency(q.pkg()),
-                paymentInfo, pricing.campaignApplied(), pricing.campaignId());
+                paymentInfo, pricing.campaignApplied(), pricing.campaignId(), savedAmount);
     }
 
     /**
@@ -297,7 +298,7 @@ public class PricingCheckoutService {
             throw new BadRequestException("error.duration_config_not_found");
         }
         PricingCampaign campaign = campaignService.applicableCampaign(userId).orElse(null);
-        PricingDto pricing = campaignService.computePricing(listPrice, option.getDurationMonths(), campaign, packageId);
+        PricingDto pricing = campaignService.computePricing(option, campaign, userId);
         CheckoutPreviewResponseV2.FitCoinPart fitCoin = fitCoin(userId, useFitCoin, pricing.finalPrice());
         BigDecimal total = pricing.finalPrice().subtract(fitCoin.usedAmount());
         return new Quote(pkg, option, pricing, fitCoin, total.max(BigDecimal.ZERO));
