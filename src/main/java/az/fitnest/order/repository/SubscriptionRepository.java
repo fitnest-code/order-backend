@@ -155,7 +155,5 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
             "WHERE s.purchasePaymentOrderId = :orderId")
     List<Long> findIdsByPurchasePaymentOrderId(
             @org.springframework.data.repository.query.Param("orderId") String orderId);
-
-    void deleteByUserId(Long userId);
 }
 

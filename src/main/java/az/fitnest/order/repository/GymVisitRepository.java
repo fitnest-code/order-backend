@@ -14,8 +14,6 @@ import java.util.Optional;
 @Repository
 public interface GymVisitRepository extends JpaRepository<GymVisit, Long> {
 
-    void deleteByUserId(Long userId);
-
     long countBySubscriptionIdAndPeriodStartAndEntryType(
             Long subscriptionId, LocalDate periodStart, VisitEntryType entryType);
 
