@@ -22,6 +22,18 @@ public class TranslationServiceImpl implements TranslationService {
     private TranslationEntityResolver translationEntityResolver;
 
     @Override
+    public java.util.Map<String, String> getTranslatedValues(String entityType, String fieldName, String languageCode) {
+        java.util.Map<String, String> values = new java.util.HashMap<>();
+        for (Translation t : translationRepository.findByEntityTypeInAndLanguageCode(
+                java.util.List.of(entityType), languageCode)) {
+            if (fieldName.equals(t.getFieldName()) && t.getFieldValue() != null) {
+                values.put(t.getEntityId(), t.getFieldValue());
+            }
+        }
+        return values;
+    }
+
+    @Override
     public String getTranslatedValue(String entityType, String entityId, String fieldName, String languageCode) {
         if (entityType == null || entityId == null || fieldName == null) {
             return null;

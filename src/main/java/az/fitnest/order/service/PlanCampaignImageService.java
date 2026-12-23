@@ -76,7 +76,9 @@ public class PlanCampaignImageService {
         if (type == null || !Set.of("image/png", "image/jpeg", "image/webp").contains(type.toString().split(";")[0])) {
             throw new IllegalStateException("Storage returned an unsupported image");
         }
-        return ResponseEntity.ok().contentType(type).cacheControl(CacheControl.noStore())
+        return ResponseEntity.ok().contentType(type)
+                // A changed picture gets a new id, so a phone may keep this one.
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePrivate().immutable())
                 .header("X-Content-Type-Options", "nosniff").body(response.getBody());
     }
 }

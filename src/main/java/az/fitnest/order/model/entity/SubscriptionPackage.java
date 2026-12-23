@@ -45,9 +45,11 @@ public class SubscriptionPackage extends BaseAuditableEntity {
     private Integer entryLimit;
 
     @ElementCollection
+    @org.hibernate.annotations.BatchSize(size = 20)
     @CollectionTable(name = "subscription_package_benefits", joinColumns = @JoinColumn(name = "package_id"))
     private java.util.Set<PlanBenefit> benefits = new java.util.LinkedHashSet<>();
 
     @OneToMany(mappedBy = "subscriptionPackage", cascade = CascadeType.ALL, orphanRemoval = true)
+    @org.hibernate.annotations.BatchSize(size = 20)
     private Set<PackageOption> options = new HashSet<>();
 }

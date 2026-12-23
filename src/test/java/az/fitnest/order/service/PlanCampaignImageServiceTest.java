@@ -50,7 +50,7 @@ class PlanCampaignImageServiceTest {
                 .andRespond(withSuccess(new byte[]{1,2,3}, MediaType.IMAGE_PNG));
         var response = service.read("12345");
         assertEquals(MediaType.IMAGE_PNG, response.getHeaders().getContentType());
-        assertEquals("no-store", response.getHeaders().getCacheControl());
+        assertEquals("max-age=2592000, private, immutable", response.getHeaders().getCacheControl());
         assertArrayEquals(new byte[]{1,2,3}, response.getBody());
         server.verify();
     }

@@ -3,6 +3,8 @@ package az.fitnest.order.service.impl;
 import az.fitnest.order.util.PriceResolver;
 import az.fitnest.order.util.SubscriptionTier;
 import az.fitnest.order.client.CatalogServiceGrpcClient;
+import az.fitnest.order.dto.BonusDecision;
+import az.fitnest.order.dto.PurchaseKind;
 import az.fitnest.order.dto.PackageBenefitDto;
 import az.fitnest.order.dto.PackageListResponse;
 import az.fitnest.order.dto.PackageNameDto;
@@ -35,6 +37,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -57,6 +60,43 @@ public class PackageCatalogService {
     /** Legacy price fields plus the display extras derived from them, shared by option and package DTOs. */
     private record PriceView(PackagePriceDto price, String badge, BigDecimal strikeThroughTotal,
                              BigDecimal savingsAmount, BigDecimal monthlyEquivalent, boolean campaignApplied) {}
+
+    /**
+     * What every option of one answer shares. Looked up once per call: asking per option and per benefit
+     * cost about two hundred queries for one package list.
+     */
+    private final class Lookups {
+        private final String lang = UserContext.getCurrentLanguage();
+        private final Long userId = currentUserIdOrNull();
+        private final PricingCampaign campaign = resolveCampaign();
+        private final Map<String, String> benefitTexts =
+                translationService.getTranslatedValues("PLANBENEFIT", "description", lang);
+        private final Map<Integer, String> durationLabels = new HashMap<>();
+        private final Map<Integer, BonusDecision> bonuses = new HashMap<>();
+
+        String durationLabel(Integer months) {
+            return months == null ? null
+                    : durationLabels.computeIfAbsent(months, m -> getDurationLabel(m, lang));
+        }
+
+        /** The bonus depends on the member and the duration only, not on the package. */
+        BonusDecision bonus(Long packageId, Integer months) {
+            return bonuses.computeIfAbsent(months, m -> campaignEligibilityService.resolve(
+                    userId, packageId, m, PurchaseKind.NEW_PURCHASE, null));
+        }
+
+        List<PackageBenefitDto> benefits(SubscriptionPackage pkg) {
+            if (pkg.getBenefits() == null) {
+                return List.of();
+            }
+            return pkg.getBenefits().stream()
+                    .map(b -> PackageBenefitDto.builder()
+                            .description(localizeBenefit(pkg, b, benefitTexts))
+                            .icon(b.getIcon())
+                            .build())
+                    .toList();
+        }
+    }
 
     /**
      * Resolved once per catalog call and passed to the mappers (avoids a campaign/eligibility query per option).
@@ -85,14 +125,15 @@ public class PackageCatalogService {
                 packageRepository.findByIsActiveTrueOrdered() :
                 packageRepository.findAllOrdered();
 
-        PricingCampaign campaign = resolveCampaign();
+        Lookups lookups = new Lookups();
         List<SubscriptionPackageDto> dtos = new ArrayList<>();
         for (SubscriptionPackage pkg : packages) {
             if (pkg.getOptions() == null || pkg.getOptions().isEmpty()) {
-                dtos.add(mapToDto(pkg, null, campaign));
+                dtos.add(mapToDto(pkg, null, List.of(), lookups));
             } else {
+                List<PackageBenefitDto> benefits = lookups.benefits(pkg);
                 for (PackageOption option : pkg.getOptions()) {
-                    dtos.add(mapToDto(pkg, option, campaign));
+                    dtos.add(mapToDto(pkg, option, benefits, lookups));
                 }
             }
         }
@@ -111,16 +152,16 @@ public class PackageCatalogService {
             condition = "T(az.fitnest.order.util.UserContext).getCurrentUserId() == null"
     )
     public PackagePlanListResponse getUniquePlans(String order) {
-        List<SubscriptionPackage> packages = packageRepository.findAllOrdered();
+        List<SubscriptionPackage> packages = new ArrayList<>(packageRepository.findAllOrdered());
 
         boolean isDesc = "desc".equalsIgnoreCase(order);
         if (isDesc) {
             Collections.reverse(packages);
         }
 
-        PricingCampaign campaign = resolveCampaign();
+        Lookups lookups = new Lookups();
         List<SubscriptionPackageResponse> dtos = packages.stream()
-                .map(p -> mapToPackageResponse(p, order, campaign))
+                .map(p -> mapToPackageResponse(p, order, lookups))
                 .collect(Collectors.toList());
 
         return PackagePlanListResponse.builder()
@@ -151,8 +192,9 @@ public class PackageCatalogService {
         String lang = UserContext.getCurrentLanguage();
         Map<Long, Long> gymCounts = catalogServiceGrpcClient.countGymsByPackages(
                 packages.stream().map(SubscriptionPackage::getId).collect(Collectors.toList()));
+        Map<String, String> benefitTexts = translationService.getTranslatedValues("PLANBENEFIT", "description", lang);
         List<SubscriptionPackageSummaryV3> items = packages.stream()
-                .map(pkg -> toPackageSummary(pkg, lang, gymCounts.getOrDefault(pkg.getId(), 0L)))
+                .map(pkg -> toPackageSummary(pkg, lang, benefitTexts, gymCounts.getOrDefault(pkg.getId(), 0L)))
                 .collect(Collectors.toList());
 
         return SubscriptionPackagesResponseV3.builder()
@@ -164,16 +206,17 @@ public class PackageCatalogService {
     public SubscriptionPackageResponse getPlanById(Long packageId) {
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
-        return mapToPackageResponse(pkg, "asc", resolveCampaign());
+        return mapToPackageResponse(pkg, "asc", new Lookups());
     }
 
     @Transactional(readOnly = true)
     public List<PackageOptionDto> getOptionsByPlanId(Long packageId) {
         SubscriptionPackage pkg = packageRepository.findById(packageId)
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found"));
-        PricingCampaign campaign = resolveCampaign();
+        Lookups lookups = new Lookups();
+        List<PackageBenefitDto> benefits = lookups.benefits(pkg);
         return pkg.getOptions().stream()
-                .map(o -> mapToOptionDto(pkg, o, campaign))
+                .map(o -> mapToOptionDto(pkg, o, benefits, lookups))
                 .collect(Collectors.toList());
     }
 
@@ -187,31 +230,33 @@ public class PackageCatalogService {
                 .findFirst()
                 .orElseThrow(() -> new az.fitnest.order.exception.ResourceNotFoundException("error.option_not_found"));
 
-        return mapToDto(pkg, option, resolveCampaign());
+        Lookups lookups = new Lookups();
+        return mapToDto(pkg, option, lookups.benefits(pkg), lookups);
     }
 
     @Transactional(readOnly = true)
     public SubscriptionPackageDto getPackageByOptionId(Long optionId) {
-        PricingCampaign campaign = resolveCampaign();
         for (SubscriptionPackage pkg : packageRepository.findAllOrdered()) {
             for (PackageOption option : pkg.getOptions()) {
                 if (option.getId().equals(optionId)) {
-                    return mapToDto(pkg, option, campaign);
+                    Lookups lookups = new Lookups();
+                    return mapToDto(pkg, option, lookups.benefits(pkg), lookups);
                 }
             }
         }
         throw new az.fitnest.order.exception.ResourceNotFoundException("error.plan_not_found");
     }
 
-    private SubscriptionPackageResponse mapToPackageResponse(SubscriptionPackage pkg, String order, PricingCampaign campaign) {
-        String lang = UserContext.getCurrentLanguage();
+    private SubscriptionPackageResponse mapToPackageResponse(SubscriptionPackage pkg, String order, Lookups lookups) {
+        String lang = lookups.lang;
         String localizedName = translationService.getTranslatedValue("SUBSCRIPTIONPACKAGE", pkg.getId().toString(), "name", lang);
         if (localizedName == null || localizedName.isEmpty()) localizedName = pkg.getName();
 
         boolean isDesc = "desc".equalsIgnoreCase(order);
 
+        List<PackageBenefitDto> benefits = lookups.benefits(pkg);
         List<PackageOptionDto> options = pkg.getOptions().stream()
-                .map(o -> mapToOptionDto(pkg, o, campaign))
+                .map(o -> mapToOptionDto(pkg, o, benefits, lookups))
                 .sorted((o1, o2) -> {
                     int cmp = Integer.compare(o1.durationMonths(), o2.durationMonths());
                     return isDesc ? -cmp : cmp;
@@ -275,32 +320,15 @@ public class PackageCatalogService {
                 false);
     }
 
-    private PackageOptionDto mapToOptionDto(SubscriptionPackage pkg, PackageOption option, PricingCampaign campaign) {
-        String lang = UserContext.getCurrentLanguage();
-        PriceView view = priceView(pkg, option, campaign);
-
-        List<PackageBenefitDto> benefits = pkg.getBenefits() != null ?
-                pkg.getBenefits().stream()
-                        .map(b -> {
-                            String entityId = pkg.getId() + "_" + b.getDescription();
-                            String localizedBenefit = translationService.getTranslatedValue("PLANBENEFIT", entityId, "description", lang);
-                            return PackageBenefitDto.builder()
-                                    .description(localizedBenefit != null ? localizedBenefit : b.getDescription())
-                                    .icon(b.getIcon())
-                                    .build();
-                        })
-                        .collect(Collectors.toList()) :
-                List.of();
-
-        Long userId = currentUserIdOrNull();
-
-        az.fitnest.order.dto.BonusDecision decision = campaignEligibilityService.resolve(
-                userId, pkg.getId(), option.getDurationMonths(), az.fitnest.order.dto.PurchaseKind.NEW_PURCHASE, null);
+    private PackageOptionDto mapToOptionDto(SubscriptionPackage pkg, PackageOption option,
+                                            List<PackageBenefitDto> benefits, Lookups lookups) {
+        PriceView view = priceView(pkg, option, lookups.campaign);
+        BonusDecision decision = lookups.bonus(pkg.getId(), option.getDurationMonths());
 
         return PackageOptionDto.builder()
                 .optionId(option.getId())
                 .durationMonths(option.getDurationMonths())
-                .durationLabel(getDurationLabel(option.getDurationMonths(), lang))
+                .durationLabel(lookups.durationLabel(option.getDurationMonths()))
                 .price(view.price())
                 .badge(decision.isApplied() ? "campaign" : view.badge())
                 .visitLimit(option.getEntryLimit() != null ? option.getEntryLimit() : (pkg.getEntryLimit() != null ? pkg.getEntryLimit() : 0))
@@ -316,8 +344,9 @@ public class PackageCatalogService {
                 .build();
     }
 
-    private SubscriptionPackageDto mapToDto(SubscriptionPackage pkg, PackageOption option, PricingCampaign campaign) {
-        String lang = UserContext.getCurrentLanguage();
+    private SubscriptionPackageDto mapToDto(SubscriptionPackage pkg, PackageOption option,
+                                            List<PackageBenefitDto> benefits, Lookups lookups) {
+        String lang = lookups.lang;
         String localizedPkgName = translationService.getTranslatedValue("SUBSCRIPTIONPACKAGE", pkg.getId().toString(), "name", lang);
         if (localizedPkgName == null || localizedPkgName.isEmpty()) localizedPkgName = pkg.getName();
 
@@ -328,31 +357,17 @@ public class PackageCatalogService {
         Integer durationMonths = null;
         String durationLabel = null;
         Long optionId = null;
-        List<PackageBenefitDto> benefits = List.of();
 
         if (option != null) {
             optionId = option.getId();
             durationMonths = option.getDurationMonths();
-            durationLabel = getDurationLabel(durationMonths, lang);
-            PriceView view = priceView(pkg, option, campaign);
+            durationLabel = lookups.durationLabel(durationMonths);
+            PriceView view = priceView(pkg, option, lookups.campaign);
             priceDto = view.price();
             badge = view.badge();
 
             visitLimit = option.getEntryLimit() != null ? option.getEntryLimit() : (pkg.getEntryLimit() != null ? pkg.getEntryLimit() : 0);
             freezeDays = 0;
-
-            if (pkg.getBenefits() != null) {
-                benefits = pkg.getBenefits().stream()
-                        .map(b -> {
-                            String entityId = pkg.getId() + "_" + b.getDescription();
-                            String localizedBenefit = translationService.getTranslatedValue("PLANBENEFIT", entityId, "description", lang);
-                            return PackageBenefitDto.builder()
-                                    .description(localizedBenefit != null ? localizedBenefit : b.getDescription())
-                                    .icon(b.getIcon())
-                                    .build();
-                        })
-                        .collect(Collectors.toList());
-            }
         }
 
         return SubscriptionPackageDto.builder()
@@ -370,7 +385,8 @@ public class PackageCatalogService {
                 .build();
     }
 
-    private SubscriptionPackageSummaryV3 toPackageSummary(SubscriptionPackage pkg, String lang, long gymCount) {
+    private SubscriptionPackageSummaryV3 toPackageSummary(SubscriptionPackage pkg, String lang,
+                                                          Map<String, String> benefitTexts, long gymCount) {
         String localizedName = translationService.getTranslatedValue(
                 "SUBSCRIPTIONPACKAGE", pkg.getId().toString(), "name", lang);
         if (localizedName == null || localizedName.isEmpty()) {
@@ -381,18 +397,18 @@ public class PackageCatalogService {
                 .subscriptionName(localizedName)
                 .gymCount(gymCount)
                 .monthlyPrice(resolveMonthlyPrice(pkg))
-                .services(uniqueServicesFromPackage(pkg, lang))
+                .services(uniqueServicesFromPackage(pkg, benefitTexts))
                 .build();
     }
 
-    private List<String> uniqueServicesFromPackage(SubscriptionPackage pkg, String lang) {
+    private List<String> uniqueServicesFromPackage(SubscriptionPackage pkg, Map<String, String> benefitTexts) {
         LinkedHashSet<String> seen = new LinkedHashSet<>();
         List<String> services = new ArrayList<>();
         if (pkg.getBenefits() == null) {
             return services;
         }
         for (PlanBenefit benefit : pkg.getBenefits()) {
-            String description = localizeBenefit(pkg, benefit, lang);
+            String description = localizeBenefit(pkg, benefit, benefitTexts);
             if (description == null || description.isBlank()) {
                 continue;
             }
@@ -404,12 +420,11 @@ public class PackageCatalogService {
         return services;
     }
 
-    private String localizeBenefit(SubscriptionPackage pkg, PlanBenefit benefit, String lang) {
+    private String localizeBenefit(SubscriptionPackage pkg, PlanBenefit benefit, Map<String, String> benefitTexts) {
         if (benefit == null || benefit.getDescription() == null) {
             return null;
         }
-        String entityId = pkg.getId() + "_" + benefit.getDescription();
-        String localized = translationService.getTranslatedValue("PLANBENEFIT", entityId, "description", lang);
+        String localized = benefitTexts.get(pkg.getId() + "_" + benefit.getDescription());
         return (localized != null && !localized.isEmpty()) ? localized : benefit.getDescription();
     }
 

@@ -5,6 +5,7 @@ import az.fitnest.order.dto.BonusDecision;
 import az.fitnest.order.dto.PackageOptionDto;
 import az.fitnest.order.dto.SubscriptionPackageDto;
 import az.fitnest.order.model.entity.PackageOption;
+import az.fitnest.order.model.entity.PlanBenefit;
 import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.pricingcampaign.entity.PricingCampaign;
 import az.fitnest.order.pricingcampaign.entity.PricingCampaignDiscount;
@@ -41,6 +42,7 @@ class PackageCatalogServiceCampaignTest {
     private PricingCampaignService pricingCampaignService;
     private CampaignEligibilityService eligibility;
     private PackageCatalogService service;
+    private TranslationService translation;
 
     private SubscriptionPackage pkg;
     private PricingCampaign campaign;
@@ -50,7 +52,7 @@ class PackageCatalogServiceCampaignTest {
         packageRepository = mock(SubscriptionPackageRepository.class);
         pricingCampaignService = mock(PricingCampaignService.class);
         eligibility = mock(CampaignEligibilityService.class);
-        TranslationService translation = mock(TranslationService.class);
+        translation = mock(TranslationService.class);
         service = new PackageCatalogService(
                 packageRepository, translation, mock(CatalogServiceGrpcClient.class), eligibility,
                 pricingCampaignService);
@@ -181,5 +183,29 @@ class PackageCatalogServiceCampaignTest {
         assertEquals(0, new BigDecimal("300.00").compareTo(dto.price().base()));
         assertEquals(0, new BigDecimal("180.00").compareTo(dto.price().effective()));
         assertEquals("discount", dto.badge());
+    }
+
+    @Test
+    void sharedDataIsLookedUpOncePerListNotPerOption() {
+        PlanBenefit benefit = new PlanBenefit();
+        benefit.setDescription("Hovuz");
+        pkg.getBenefits().add(benefit);
+        pkg.getOptions().add(option(72L, 3, "310.00", null));
+        when(translation.getTranslatedValues(eq("PLANBENEFIT"), eq("description"), any()))
+                .thenReturn(java.util.Map.of("7_Hovuz", "Pool"));
+
+        var options = service.getUniquePlans("asc").items().get(0).options();
+
+        assertEquals(3, options.size());
+        options.forEach(o -> assertEquals("Pool", o.benefits().get(0).description()));
+        verify(translation, times(1)).getTranslatedValues(any(), any(), any());
+        verify(translation, never()).getTranslatedValue(eq("PLANBENEFIT"), any(), any(), any());
+        // Durations 1 and 3: one bonus lookup each.
+        verify(eligibility, times(2)).resolve(any(), anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void descendingOrderWorksOnTheReadOnlyRepositoryList() {
+        assertEquals(1, service.getUniquePlans("desc").items().size());
     }
 }
