@@ -276,12 +276,14 @@ public class PackageCatalogService {
      * {@link PricingCampaignService#computePricing} (list = priceStandard, final = campaign price) and the
      * legacy {@code priceDiscounted} is ignored, same rule as v4 and checkout; otherwise legacy behavior.
      */
-    private PriceView priceView(SubscriptionPackage pkg, PackageOption option, PricingCampaign campaign) {
+    private PriceView priceView(SubscriptionPackage pkg, PackageOption option, PricingCampaign campaign, Long userId) {
         BigDecimal base = option.getPriceStandard();
         Integer months = option.getDurationMonths();
 
         if (campaign != null && base != null && months != null && months > 0) {
-            PricingDto pricing = pricingCampaignService.computePricing(base, months, campaign, pkg.getId());
+            PricingDto pricing = pricingCampaignService.isPriceDerivedCampaign(campaign)
+                    ? pricingCampaignService.computePricing(option, campaign, userId)
+                    : pricingCampaignService.computePricing(base, months, campaign, pkg.getId());
             if (pricing.campaignApplied()) {
                 BigDecimal fin = pricing.finalPrice();
                 return new PriceView(
@@ -322,7 +324,7 @@ public class PackageCatalogService {
 
     private PackageOptionDto mapToOptionDto(SubscriptionPackage pkg, PackageOption option,
                                             List<PackageBenefitDto> benefits, Lookups lookups) {
-        PriceView view = priceView(pkg, option, lookups.campaign);
+        PriceView view = priceView(pkg, option, lookups.campaign, lookups.userId);
         BonusDecision decision = lookups.bonus(pkg.getId(), option.getDurationMonths());
 
         return PackageOptionDto.builder()
@@ -362,7 +364,7 @@ public class PackageCatalogService {
             optionId = option.getId();
             durationMonths = option.getDurationMonths();
             durationLabel = lookups.durationLabel(durationMonths);
-            PriceView view = priceView(pkg, option, lookups.campaign);
+            PriceView view = priceView(pkg, option, lookups.campaign, lookups.userId);
             priceDto = view.price();
             badge = view.badge();
 

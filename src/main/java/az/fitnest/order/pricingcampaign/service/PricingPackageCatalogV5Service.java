@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 
@@ -54,6 +55,10 @@ public class PricingPackageCatalogV5Service {
             } else {
                 discountEndsAt = campaign.getEndsAt();
             }
+        }
+        if (discountEndsAt != null) {
+            // Always serialize with Baku's +04:00 offset so mobile countdown parsing is stable.
+            discountEndsAt = discountEndsAt.atZoneSameInstant(ZoneId.of("Asia/Baku")).toOffsetDateTime();
         }
         BigDecimal discountPercent = p.discountPercent() != null && p.discountPercent().signum() > 0 ? p.discountPercent() : null;
         BigDecimal discountedPrice = p.campaignApplied() ? p.finalPrice() : null;

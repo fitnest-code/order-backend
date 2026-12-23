@@ -9,9 +9,9 @@ import az.fitnest.order.pricingcampaign.dto.CampaignLandingDto.Cta;
 import az.fitnest.order.pricingcampaign.dto.CampaignLandingDto.Header;
 import az.fitnest.order.pricingcampaign.dto.CampaignLandingDto.Option;
 import az.fitnest.order.pricingcampaign.dto.CampaignLandingDto.PackagePrice;
+import az.fitnest.order.pricingcampaign.dto.PricingDiscountDto;
 import az.fitnest.order.pricingcampaign.dto.PricingDto;
 import az.fitnest.order.pricingcampaign.entity.PricingCampaign;
-import az.fitnest.order.pricingcampaign.entity.PricingCampaignDiscount;
 import az.fitnest.order.pricingcampaign.entity.PricingCampaignLandingI18n;
 import az.fitnest.order.pricingcampaign.repository.PricingCampaignLandingI18nRepository;
 import az.fitnest.order.repository.SubscriptionPackageRepository;
@@ -66,18 +66,21 @@ public class PricingCampaignLandingService {
 
     private CampaignLandingDto build(PricingCampaign c, Long userId, String locale) {
         ActivePricingCampaignDto state = campaignService.describe(c, userId, locale);
+        boolean priceDerived = campaignService.isPriceDerivedCampaign(c);
+        List<PricingDiscountDto> discounts = campaignService.resolveDiscounts(c);
+        Integer maxPercent = campaignService.resolveMaxPercent(c, discounts);
         // DB rows are preferred (ops-editable). If Flyway/seed never ran — DEV once had an empty
         // Hibernate-created table — fall back to built-in design copy so mobile never gets header:{}.
         PricingCampaignLandingI18n copy = findCopy(c, locale).orElseGet(() -> {
             log.warn("pricing_campaign_landing_i18n missing for campaign={} locale={}; using built-in copy",
                     c.getCode(), locale);
-            return builtInCopy(c.getId(), locale);
+            return builtInCopy(c.getId(), locale, priceDerived);
         });
         String resolvedLocale = copy.getLocale();
         Map<String, String> vars = Map.of(
                 "name", state.name() != null ? state.name() : c.getCode(),
-                "monthsList", monthsList(c),
-                "maxPercent", String.valueOf(c.getMaxPercent()),
+                "monthsList", monthsList(discounts),
+                "maxPercent", String.valueOf(maxPercent),
                 "startsAt", formatDate(c.getStartsAt()),
                 "endsAt", formatDate(c.getEndsAt()),
                 "endsAtTime", c.getEndsAt().atZoneSameInstant(BAKU).format(TIME));
@@ -88,8 +91,8 @@ public class PricingCampaignLandingService {
         Cta cta = new Cta(render(copy.getCtaTitle(), vars));
 
         return new CampaignLandingDto(c.getId(), c.getCode(), resolvedLocale, c.getStartsAt(), c.getEndsAt(),
-                c.getMaxPercent(), state.eligible(), state.usedByUser(), header,
-                buildOptions(c, copy.getOptionLabelTemplate(), vars, locale, userId),
+                maxPercent, state.eligible(), state.usedByUser(), header,
+                buildOptions(c, discounts, copy.getOptionLabelTemplate(), vars, locale, userId),
                 terms, cta);
     }
 
@@ -101,13 +104,18 @@ public class PricingCampaignLandingService {
     }
 
     /** Discount tiers as "3, 6, 12" for copy templates; built from the campaign, never hardcoded. */
-    static String monthsList(PricingCampaign c) {
-        return c.getDiscounts().stream().map(PricingCampaignDiscount::getMonths).filter(m -> m != null && m > 1)
-                .distinct().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
+    static String monthsList(List<PricingDiscountDto> discounts) {
+        return discounts == null ? "" : discounts.stream().map(PricingDiscountDto::months)
+                .filter(m -> m != null && m > 1).distinct().sorted().map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     /** Generic defaults (name and tiers come from the campaign) when the i18n table has no row (seed skipped / Hibernate-only schema). */
     static PricingCampaignLandingI18n builtInCopy(UUID campaignId, String locale) {
+        return builtInCopy(campaignId, locale, false);
+    }
+
+    static PricingCampaignLandingI18n builtInCopy(UUID campaignId, String locale, boolean priceDerived) {
         String loc = normalizeLocale(locale);
         PricingCampaignLandingI18n i = new PricingCampaignLandingI18n();
         i.setCampaignId(campaignId);
@@ -119,11 +127,17 @@ public class PricingCampaignLandingService {
                 i.setSubtitle("Get {monthsList} month memberships at the {name} price.");
                 i.setOptionLabelTemplate("Get {months} months - {percent} % off");
                 i.setCtaTitle("Choose your plan");
-                i.setTermsJson("[\"Campaign is valid {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Baku time).\","
-                        + "\"1-month subscriptions are not included.\","
-                        + "\"Each user can use the offer once.\","
-                        + "\"FitCoin is applied to the discounted amount.\","
-                        + "\"The discount is applied automatically at payment.\"]");
+                i.setTermsJson(priceDerived
+                        ? "[\"Campaign is valid {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Baku time).\","
+                                + "\"1-month subscriptions are not included.\","
+                                + "\"Available for users without an active subscription or whose current subscription ends by 31.01.2027.\","
+                                + "\"FitCoin is applied to the discounted amount.\","
+                                + "\"The discount is applied automatically at payment.\"]"
+                        : "[\"Campaign is valid {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Baku time).\","
+                                + "\"1-month subscriptions are not included.\","
+                                + "\"Each user can use the offer once.\","
+                                + "\"FitCoin is applied to the discounted amount.\","
+                                + "\"The discount is applied automatically at payment.\"]");
             }
             case "ru" -> {
                 i.setTitle("{name}");
@@ -131,11 +145,17 @@ public class PricingCampaignLandingService {
                 i.setSubtitle("Приобретайте абонементы на {monthsList} мес. по цене кампании «{name}».");
                 i.setOptionLabelTemplate("Купить на {months} мес. - скидка {percent} %");
                 i.setCtaTitle("Выбрать план");
-                i.setTermsJson("[\"Акция действует {startsAt}–{endsAt} ({endsAt} {endsAtTime}, время Баку).\","
-                        + "\"Месячная подписка в акцию не входит.\","
-                        + "\"Каждый пользователь может воспользоваться один раз.\","
-                        + "\"FitCoin применяется к сумме со скидкой.\","
-                        + "\"Скидка применяется автоматически при оплате.\"]");
+                i.setTermsJson(priceDerived
+                        ? "[\"Акция действует {startsAt}–{endsAt} ({endsAt} {endsAtTime}, время Баку).\","
+                                + "\"Месячная подписка в акцию не входит.\","
+                                + "\"Доступно пользователям без активной подписки или с подпиской, заканчивающейся до 31.01.2027.\","
+                                + "\"FitCoin применяется к сумме со скидкой.\","
+                                + "\"Скидка применяется автоматически при оплате.\"]"
+                        : "[\"Акция действует {startsAt}–{endsAt} ({endsAt} {endsAtTime}, время Баку).\","
+                                + "\"Месячная подписка в акцию не входит.\","
+                                + "\"Каждый пользователь может воспользоваться один раз.\","
+                                + "\"FitCoin применяется к сумме со скидкой.\","
+                                + "\"Скидка применяется автоматически при оплате.\"]");
             }
             default -> {
                 i.setLocale(FALLBACK_LOCALE);
@@ -144,25 +164,31 @@ public class PricingCampaignLandingService {
                 i.setSubtitle("{monthsList} aylıq abunəlikləri {name} qiyməti ilə al.");
                 i.setOptionLabelTemplate("{months} aylıq al - {percent} % endirim");
                 i.setCtaTitle("Planını seç");
-                i.setTermsJson("[\"Kampaniya {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Bakı vaxtı) keçərlidir.\","
-                        + "\"1 aylıq abunəlik kampaniyaya daxil deyil.\","
-                        + "\"Hər istifadəçi 1 dəfə yararlana bilər.\","
-                        + "\"FitCoin endirimli məbləğə tətbiq olunur.\","
-                        + "\"Endirim ödəniş zamanı avtomatik tətbiq olunur.\"]");
+                i.setTermsJson(priceDerived
+                        ? "[\"Kampaniya {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Bakı vaxtı) keçərlidir.\","
+                                + "\"1 aylıq abunəlik kampaniyaya daxil deyil.\","
+                                + "\"Kampaniya aktiv abunəliyi olmayan və ya abunəliyi 31.01.2027 tarixinədək bitən istifadəçilər üçün keçərlidir.\","
+                                + "\"FitCoin endirimli məbləğə tətbiq olunur.\","
+                                + "\"Endirim ödəniş zamanı avtomatik tətbiq olunur.\"]"
+                        : "[\"Kampaniya {startsAt}–{endsAt} ({endsAt} {endsAtTime}, Bakı vaxtı) keçərlidir.\","
+                                + "\"1 aylıq abunəlik kampaniyaya daxil deyil.\","
+                                + "\"Hər istifadəçi 1 dəfə yararlana bilər.\","
+                                + "\"FitCoin endirimli məbləğə tətbiq olunur.\","
+                                + "\"Endirim ödəniş zamanı avtomatik tətbiq olunur.\"]");
             }
         }
         return i;
     }
 
-    private List<Option> buildOptions(PricingCampaign c, String labelTemplate, Map<String, String> vars,
-                                      String locale, Long userId) {
+    private List<Option> buildOptions(PricingCampaign c, List<PricingDiscountDto> discounts, String labelTemplate,
+                                      Map<String, String> vars, String locale, Long userId) {
         List<SubscriptionPackage> packages = packageRepository.findByIsActiveTrueOrdered();
-        Map<Integer, java.math.BigDecimal> maxPercentByMonth = c.getDiscounts().stream()
-                .filter(d -> d.getMonths() != null && d.getMonths() > 0
-                        && d.getPercent() != null && d.getPercent().signum() > 0)
+        Map<Integer, java.math.BigDecimal> maxPercentByMonth = discounts.stream()
+                .filter(d -> d.months() != null && d.months() > 0
+                        && d.percent() != null && d.percent().signum() > 0)
                 .collect(java.util.stream.Collectors.toMap(
-                        PricingCampaignDiscount::getMonths,
-                        PricingCampaignDiscount::getPercent,
+                        PricingDiscountDto::months,
+                        PricingDiscountDto::percent,
                         (a, b) -> a.compareTo(b) >= 0 ? a : b));
         List<Integer> months = new java.util.ArrayList<>(maxPercentByMonth.keySet());
         if (months.isEmpty() && campaignService.isPriceDerivedCampaign(c)) {

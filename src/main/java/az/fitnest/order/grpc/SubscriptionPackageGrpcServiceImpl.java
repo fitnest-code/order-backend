@@ -252,7 +252,7 @@ public class SubscriptionPackageGrpcServiceImpl extends SubscriptionPackageServi
         BigDecimal standard = PriceResolver.listPrice(option);
         Integer months = option.getDurationMonths();
         if (standard != null && months != null && months > 0) {
-            PricingDto pricing = pricingCampaignService.computePricing(standard, months, userId, packageId);
+            PricingDto pricing = pricingCampaignService.computeOptionPricing(option, userId, packageId);
             if (pricing.campaignApplied() && pricing.finalPrice() != null) {
                 response.setAmount(pricing.finalPrice().doubleValue());
                 if (pricing.campaignId() != null) {

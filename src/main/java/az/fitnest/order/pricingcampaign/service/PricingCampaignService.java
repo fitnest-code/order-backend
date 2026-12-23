@@ -27,7 +27,10 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 @Service
@@ -123,6 +126,18 @@ public class PricingCampaignService {
                 applied, applied ? campaign.getId() : null);
     }
 
+    /** Option-based pricing for callers that hold the PackageOption (gRPC charge lookup): same rule as checkout. */
+    @Transactional(readOnly = true)
+    public PricingDto computeOptionPricing(PackageOption option, Long userId, Long packageId) {
+        PricingCampaign campaign = applicableCampaign(userId).orElse(null);
+        if (campaign != null && isPriceDerivedCampaign(campaign)) {
+            return computePricing(option, campaign, userId);
+        }
+        BigDecimal list = option != null ? PriceResolver.listPrice(option) : null;
+        int months = option != null && option.getDurationMonths() != null ? option.getDurationMonths() : 1;
+        return computePricing(list, months, campaign, packageId);
+    }
+
     /**
      * Price-derived campaign pricing (Yeni il 2027): percent is derived from admin-set discounted campaign price and window.
      * Falls back to legacy percent-based campaign discounts for other campaigns.
@@ -173,15 +188,15 @@ public class PricingCampaignService {
         boolean used = !yeniIl && userId != null && usedByUser(c.getId(), userId);
         boolean eligible = isEligibleForCampaign(c, userId);
         boolean pending = userId != null && subscriptionRepository.existsByUserIdAndStatusIn(userId, QUEUED);
-        List<PricingDiscountDto> tiers = c.getDiscounts().stream()
-                .map(d -> new PricingDiscountDto(d.getMonths(), d.getPercent(), d.getPackageId())).toList();
+        List<PricingDiscountDto> tiers = resolveDiscounts(c);
+        Integer maxPercent = resolveMaxPercent(c, tiers);
         boolean nextPurchase = yeniIl ? false : PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used);
         NextPurchaseOfferDto offer = new NextPurchaseOfferDto(nextPurchase, c.getId(), tiers);
         boolean showCountdown = yeniIl
                 ? isInLast7Days(java.time.OffsetDateTime.now(), c.getEndsAt()) && eligible
                 : PricingMath.showCountdown(true, hasActiveOrFrozenSub, java.time.OffsetDateTime.now(), c.getEndsAt());
         return new ActivePricingCampaignDto(c.getId(), c.getCode(), c.getType(), c.getStartsAt(), c.getEndsAt(),
-                c.getMaxPercent(), tiers, eligible, used,
+                maxPercent, tiers, eligible, used,
                 showCountdown, offer,
                 pickLocalized(language, c.getNameAz(), c.getNameRu(), c.getNameEn()),
                 pickLocalized(language, c.getBannerTitleAz(), c.getBannerTitleRu(), c.getBannerTitleEn()),
@@ -233,8 +248,11 @@ public class PricingCampaignService {
     }
 
     static boolean isYeniIlCampaign(PricingCampaign campaign) {
-        return campaign != null && campaign.getCode() != null
-                && YENI_IL_2027_CODE.equalsIgnoreCase(campaign.getCode().trim());
+        return campaign != null && isYeniIlCampaignCode(campaign.getCode());
+    }
+
+    public static boolean isYeniIlCampaignCode(String code) {
+        return code != null && YENI_IL_2027_CODE.equalsIgnoreCase(code.trim());
     }
 
     /** Price-derived campaigns are governed by subscription eligibility, not a one-shot redemption row. */
@@ -257,6 +275,56 @@ public class PricingCampaignService {
 
     public boolean isPriceDerivedCampaign(PricingCampaign campaign) {
         return isYeniIlCampaign(campaign);
+    }
+
+    /**
+     * Effective discount tiers for a campaign: legacy campaigns keep their stored admin tiers, while
+     * price-derived campaigns (Yeni il 2027) derive one month-tier per duration from the active plan
+     * options' {@code campaign_price_discounted} (max percent across packages, {@code packageId = null}).
+     */
+    @Transactional(readOnly = true)
+    public List<PricingDiscountDto> resolveDiscounts(PricingCampaign campaign) {
+        if (campaign == null) return List.of();
+        if (!isPriceDerivedCampaign(campaign)) {
+            return campaign.getDiscounts().stream()
+                    .map(d -> new PricingDiscountDto(d.getMonths(), d.getPercent(), d.getPackageId()))
+                    .toList();
+        }
+        if (packageRepository == null) return List.of();
+        Map<Integer, BigDecimal> bestByMonth = new TreeMap<>();
+        List<SubscriptionPackage> packages = packageRepository.findByIsActiveTrueWithOptions();
+        if (packages != null) {
+            for (SubscriptionPackage pkg : packages) {
+                if (pkg == null || pkg.getOptions() == null) continue;
+                for (PackageOption option : pkg.getOptions()) {
+                    if (option == null || Boolean.FALSE.equals(option.getIsActive())) continue;
+                    Integer months = option.getDurationMonths();
+                    if (months == null || months < 2) continue;
+                    BigDecimal percent = derivePercent(option.getPriceStandard(), option.getCampaignPriceDiscounted());
+                    if (percent == null || percent.signum() <= 0) continue;
+                    bestByMonth.merge(months, percent, (a, b) -> a.compareTo(b) >= 0 ? a : b);
+                }
+            }
+        }
+        return bestByMonth.entrySet().stream()
+                .map(e -> new PricingDiscountDto(e.getKey(), e.getValue(), null))
+                .toList();
+    }
+
+    public Integer resolveMaxPercent(PricingCampaign campaign) {
+        return resolveMaxPercent(campaign, resolveDiscounts(campaign));
+    }
+
+    public Integer resolveMaxPercent(PricingCampaign campaign, List<PricingDiscountDto> discounts) {
+        if (campaign == null) return 0;
+        if (!isPriceDerivedCampaign(campaign)) return campaign.getMaxPercent();
+        if (discounts == null) return 0;
+        return discounts.stream()
+                .map(PricingDiscountDto::percent)
+                .filter(Objects::nonNull)
+                .max(BigDecimal::compareTo)
+                .map(BigDecimal::intValue)
+                .orElse(0);
     }
 
     public boolean isEligibleForCampaign(PricingCampaign campaign, Long userId) {

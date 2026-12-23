@@ -40,6 +40,7 @@ public class PricingCampaignAdminService {
     private final PricingCampaignRepository repository;
     private final PricingCampaignLandingI18nRepository landingRepository;
     private final ObjectMapper objectMapper;
+    private final PricingCampaignService campaignService;
 
     @Transactional(readOnly = true)
     public List<AdminPricingCampaignResponse> list() {
@@ -126,11 +127,14 @@ public class PricingCampaignAdminService {
 
     private void apply(PricingCampaign c, AdminPricingCampaignRequest r) {
         if (!r.endsAt().isAfter(r.startsAt())) throw new BadRequestException("error.campaign_invalid_window");
-        validateTiers(r);
+        boolean priceDerived = PricingCampaignService.isYeniIlCampaignCode(r.code());
+        if (!priceDerived) validateTiers(r);
         c.setCode(r.code());
+        if (r.type() != null && !r.type().isBlank()) c.setType(r.type().trim());
         c.setStartsAt(r.startsAt());
         c.setEndsAt(r.endsAt());
-        c.setMaxPercent(r.maxPercent());
+        // Price-derived campaigns derive tiers/maxPercent from plan options; never persist stale tiers.
+        c.setMaxPercent(priceDerived ? 0 : r.maxPercent());
         setCopy(r.name(), c::setNameAz, c::setNameRu, c::setNameEn);
         setCopy(r.bannerTitle(), c::setBannerTitleAz, c::setBannerTitleRu, c::setBannerTitleEn);
         c.setBannerImageUrl(blankToNull(r.bannerImageUrl()));
@@ -152,27 +156,34 @@ public class PricingCampaignAdminService {
         setCopy(r.pushLast12hBody(), c::setPushLast12hBodyAz, c::setPushLast12hBodyRu, c::setPushLast12hBodyEn);
         // orphanRemoval handles the old tiers; clear+add keeps the managed collection instance.
         c.getDiscounts().clear();
-        r.discounts().forEach(d -> {
-            PricingCampaignDiscount e = new PricingCampaignDiscount();
-            e.setCampaign(c);
-            e.setMonths(d.months());
-            e.setPercent(d.percent());
-            e.setPackageId(d.packageId());
-            c.getDiscounts().add(e);
-        });
+        if (!priceDerived) {
+            r.discounts().forEach(d -> {
+                PricingCampaignDiscount e = new PricingCampaignDiscount();
+                e.setCampaign(c);
+                e.setMonths(d.months());
+                e.setPercent(d.percent());
+                e.setPackageId(d.packageId());
+                c.getDiscounts().add(e);
+            });
+        }
     }
 
     private static void validateTiers(AdminPricingCampaignRequest r) {
-        java.util.Set<String> keys = new java.util.HashSet<>();
-        boolean bad = r.discounts().isEmpty();
-        for (PricingDiscountDto d : r.discounts()) {
-            if (d.months() == null || d.months() < 2 || d.percent() == null
-                    || d.percent().signum() < 0 || d.percent().compareTo(BigDecimal.valueOf(r.maxPercent())) > 0) {
-                bad = true;
-            }
-            String key = d.months() + ":" + (d.packageId() == null ? "all" : d.packageId());
-            if (!keys.add(key)) {
-                bad = true;
+        boolean bad = r.discounts() == null || r.discounts().isEmpty()
+                || r.maxPercent() == null || r.maxPercent() < 1 || r.maxPercent() > 100;
+        if (!bad) {
+            java.util.Set<String> keys = new java.util.HashSet<>();
+            for (PricingDiscountDto d : r.discounts()) {
+                if (d == null || d.months() == null || d.months() < 2 || d.percent() == null
+                        || d.percent().signum() < 0 || d.percent().compareTo(BigDecimal.valueOf(r.maxPercent())) > 0) {
+                    bad = true;
+                    break;
+                }
+                String key = d.months() + ":" + (d.packageId() == null ? "all" : d.packageId());
+                if (!keys.add(key)) {
+                    bad = true;
+                    break;
+                }
             }
         }
         if (bad) throw new BadRequestException("error.campaign_invalid_discounts");
@@ -193,9 +204,11 @@ public class PricingCampaignAdminService {
     }
 
     private AdminPricingCampaignResponse toResponse(PricingCampaign c) {
+        List<PricingDiscountDto> discounts = campaignService.resolveDiscounts(c);
+        Integer maxPercent = campaignService.resolveMaxPercent(c, discounts);
         return new AdminPricingCampaignResponse(c.getId(), c.getCode(), c.getType(), c.getStatus().name(),
-                c.getStartsAt(), c.getEndsAt(), c.getMaxPercent(),
-                c.getDiscounts().stream().map(d -> new PricingDiscountDto(d.getMonths(), d.getPercent(), d.getPackageId())).toList(),
+                c.getStartsAt(), c.getEndsAt(), maxPercent,
+                discounts,
                 new Localized(c.getNameAz(), c.getNameRu(), c.getNameEn()),
                 new Localized(c.getBannerTitleAz(), c.getBannerTitleRu(), c.getBannerTitleEn()),
                 c.getBannerImageUrl(), c.getBannerImageUrlDark(), c.getStoryImageUrl(),
