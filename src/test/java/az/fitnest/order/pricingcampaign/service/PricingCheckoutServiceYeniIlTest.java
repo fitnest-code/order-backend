@@ -116,6 +116,21 @@ class PricingCheckoutServiceYeniIlTest {
     }
 
     @Test
+    void previewWithFitCoinOffReportsTheBalanceWithoutUsingIt() {
+        when(paymentGrpcClient.getCoinWallet(USER)).thenReturn(
+                new az.fitnest.order.grpc.PaymentGrpcClient.CoinWalletSnapshot(
+                        new BigDecimal("30"), new BigDecimal("1.50"), null));
+
+        var res = service.preview(USER, new az.fitnest.order.pricingcampaign.dto.CheckoutPreviewRequestV2(PACKAGE_ID, OPTION_ID, false));
+
+        assertFalse(res.fitCoin().used());
+        assertEquals(new BigDecimal("30"), res.fitCoin().balanceCoins());
+        assertEquals(new BigDecimal("1.50"), res.fitCoin().balanceAmount());
+        assertEquals(BigDecimal.ZERO, res.fitCoin().usedAmount());
+        assertEquals(0, new BigDecimal("600").compareTo(res.total()));
+    }
+
+    @Test
     void discountAppliedBeforeFitCoinAndSnapshotReturnedInV5() {
         when(paymentGrpcClient.getCoinWallet(USER)).thenReturn(
                 new az.fitnest.order.grpc.PaymentGrpcClient.CoinWalletSnapshot(

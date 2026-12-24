@@ -51,8 +51,10 @@ public class PricingCheckoutService {
 
     @Transactional(readOnly = true)
     public CheckoutPreviewResponseV2 preview(Long userId, CheckoutPreviewRequestV2 req) {
-        Quote q = quote(userId, req.packageId(), req.optionId(), Boolean.TRUE.equals(req.useFitCoin()));
-        return new CheckoutPreviewResponseV2(q.pricing().listPrice(), q.pricing(), q.fitCoin(), q.total(),
+        boolean useFitCoin = Boolean.TRUE.equals(req.useFitCoin());
+        Quote q = quote(userId, req.packageId(), req.optionId(), useFitCoin);
+        return new CheckoutPreviewResponseV2(q.pricing().listPrice(), q.pricing(),
+                useFitCoin ? q.fitCoin() : unusedFitCoin(userId), q.total(),
                 q.pricing().campaignApplied(), currency(q.pkg()));
     }
 
@@ -329,6 +331,15 @@ public class PricingCheckoutService {
         BigDecimal total = pricing.finalPrice().subtract(fitCoin.usedAmount());
         String campaignCode = campaign != null && pricing.campaignApplied() ? campaign.getCode() : null;
         return new Quote(pkg, option, pricing, fitCoin, total.max(BigDecimal.ZERO), campaignCode);
+    }
+
+    /** Preview with FitCoin off still reports the balance, so the app can offer it. */
+    private CheckoutPreviewResponseV2.FitCoinPart unusedFitCoin(Long userId) {
+        var wallet = paymentGrpcClient.getCoinWallet(userId);
+        return new CheckoutPreviewResponseV2.FitCoinPart(false,
+                wallet.coinBalance() != null ? wallet.coinBalance() : BigDecimal.ZERO,
+                wallet.aznEquivalent() != null ? wallet.aznEquivalent() : BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO);
     }
 
     /** Wallet is only queried when asked for; FitCoin applies AFTER the campaign discount. */
