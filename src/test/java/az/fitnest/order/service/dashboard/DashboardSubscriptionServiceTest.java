@@ -92,7 +92,9 @@ class DashboardSubscriptionServiceTest {
                 subscription(3, 4L, 3, now.minusDays(60), now.plusDays(31)),
                 subscription(TEAM_MEMBER, 1L, 1, now.minusDays(1), now.plusDays(29))));
         when(subscriptionRepository.countByStatusPerPackage(eq("ACTIVE"), any()))
-                .thenReturn(List.of(new Object[]{1L, 3L}, new Object[]{4L, 2L}));
+                .thenReturn(List.of(new Object[]{1L, 2L}, new Object[]{4L, 2L}));
+        when(subscriptionRepository.countByStatusPerPackage("FROZEN", List.of(-1L)))
+                .thenReturn(List.<Object[]>of(new Object[]{1L, 1L}));
         when(subscriptionRepository.countByStatusPerPackage("FROZEN", List.of(TEAM_MEMBER)))
                 .thenReturn(List.<Object[]>of(new Object[]{1L, 1L}));
         when(subscriptionRepository.countStartedPerPackage(any(), any(), eq(List.of(TEAM_MEMBER))))
@@ -100,8 +102,8 @@ class DashboardSubscriptionServiceTest {
         when(subscriptionPackageRepository.findAllOrdered()).thenReturn(List.of(
                 plan(1L, "Bronze", true), plan(2L, "Silver", true), plan(4L, "Old", false), plan(5L, "Unused", false)));
         when(dailyCountRepository.findBetween(LocalDate.of(2026, 11, 9), TO)).thenReturn(List.of(
-                new DailyCount(LocalDate.of(2026, 11, 9), 1L, "ACTIVE", 2),
-                new DailyCount(LocalDate.of(2026, 11, 9), 1L, "FROZEN", 9),
+                new DailyCount(LocalDate.of(2026, 11, 9), 1L, "ACTIVE", 1),
+                new DailyCount(LocalDate.of(2026, 11, 9), 1L, "FROZEN", 1),
                 new DailyCount(LocalDate.of(2026, 11, 11), 1L, "ACTIVE", 3),
                 new DailyCount(LocalDate.of(2026, 11, 14), 1L, "ACTIVE", 3),
                 new DailyCount(LocalDate.of(2026, 11, 14), 4L, "ACTIVE", 2)));
@@ -109,6 +111,7 @@ class DashboardSubscriptionServiceTest {
         DashboardSubscriptionSummaryResponse res = service.getSummary(FROM, TO, Set.of(TEAM_MEMBER));
 
         // Customer 1 holds two and counts once, with the later one; the team member does not count.
+        // Past days add up active and frozen.
         assertEquals(3L, res.activeCount());
         assertEquals(1L, res.frozenCount());
         assertEquals(2L, res.activeDelta());

@@ -152,7 +152,7 @@ public class DashboardSubscriptionService {
                 .count();
     }
 
-    /** Recorded ACTIVE counts per day and plan. */
+    /** Recorded ACTIVE and FROZEN counts per day and plan. */
     private record ActiveHistory(NavigableMap<LocalDate, Map<Long, Long>> byDay) {
 
         Long deltaFrom(LocalDate day, long current) {
@@ -187,23 +187,23 @@ public class DashboardSubscriptionService {
      * is taken off each past day as well.
      */
     private ActiveHistory activeHistory(LocalDate from, LocalDate to, Map<Long, Long> activeByPlan) {
-        Map<Long, Long> everybody = toLongMap(
-                subscriptionRepository.countByStatusPerPackage("ACTIVE", orNobody(Set.of())));
+        Map<Long, Long> everybody = new HashMap<>();
+        for (String status : List.of("ACTIVE", "FROZEN")) {
+            toLongMap(subscriptionRepository.countByStatusPerPackage(status, orNobody(Set.of())))
+                    .forEach((plan, count) -> everybody.merge(plan, count, Long::sum));
+        }
         NavigableMap<LocalDate, Map<Long, Long>> byDay = new TreeMap<>();
         for (SubscriptionDailyCountRepository.DailyCount row : dailyCountRepository.findBetween(from, to)) {
-            Map<Long, Long> plans = byDay.computeIfAbsent(row.day(), d -> new HashMap<>());
-            if ("ACTIVE".equals(row.status())) {
-                long notCounted = everybody.getOrDefault(row.planId(), 0L)
-                        - activeByPlan.getOrDefault(row.planId(), 0L);
-                plans.put(row.planId(), Math.max(0, row.count() - notCounted));
-            }
+            byDay.computeIfAbsent(row.day(), d -> new HashMap<>()).merge(row.planId(), row.count(), Long::sum);
         }
+        byDay.values().forEach(plans -> plans.replaceAll((plan, count) -> Math.max(0,
+                count - everybody.getOrDefault(plan, 0L) + activeByPlan.getOrDefault(plan, 0L))));
         return new ActiveHistory(byDay);
     }
 
     /**
-     * The one definition of "active": ACTIVE, started and not over. A customer holding two counts once, with
-     * the later one, so this number equals the active customers of the customers module.
+     * The one definition of "active": ACTIVE, started and not over, or FROZEN. A customer holding two counts
+     * once, with the later one. The customers module lists frozen ones apart, so its active number is lower.
      * shortcut: kept in memory, move the grouping to SQL when there are tens of thousands of them.
      */
     private List<Subscription> currentSubscriptions(LocalDateTime now, Set<Long> excludedUserIds) {

@@ -54,10 +54,10 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
             "WHERE s.status IN ('ACTIVE', 'FROZEN') AND s.refundedAt IS NULL GROUP BY s.packageId")
     List<Object[]> countLivePerPackage();
 
-    /** Dashboard: valid at this moment, oldest first. */
+    /** Dashboard: valid at this moment, or frozen; oldest first. */
     @org.springframework.data.jpa.repository.Query(
-            "SELECT s FROM Subscription s WHERE s.status = 'ACTIVE' " +
-            "AND s.startAt <= :now AND (s.endAt IS NULL OR s.endAt > :now) ORDER BY s.startAt, s.subscriptionId")
+            "SELECT s FROM Subscription s WHERE s.status = 'FROZEN' OR (s.status = 'ACTIVE' " +
+            "AND s.startAt <= :now AND (s.endAt IS NULL OR s.endAt > :now)) ORDER BY s.startAt, s.subscriptionId")
     List<Subscription> findCurrentOrderByStartAt(@org.springframework.data.repository.query.Param("now") LocalDateTime now);
 
     @org.springframework.data.jpa.repository.Query(
