@@ -127,7 +127,7 @@ public class PricingCampaignAdminService {
 
     private void apply(PricingCampaign c, AdminPricingCampaignRequest r) {
         if (!r.endsAt().isAfter(r.startsAt())) throw new BadRequestException("error.campaign_invalid_window");
-        boolean priceDerived = PricingCampaignService.isYeniIlCampaignCode(r.code());
+        boolean priceDerived = PricingCampaignService.isPriceDerivedCampaign(r.code(), r.type());
         if (!priceDerived) validateTiers(r);
         c.setCode(r.code());
         if (r.type() != null && !r.type().isBlank()) c.setType(r.type().trim());

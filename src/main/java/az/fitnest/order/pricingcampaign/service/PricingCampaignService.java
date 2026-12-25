@@ -255,6 +255,15 @@ public class PricingCampaignService {
         return code != null && YENI_IL_2027_CODE.equalsIgnoreCase(code.trim());
     }
 
+    public static boolean isPriceDerivedCampaignCode(String code) {
+        // Backward compatible: existing Yeni il 2027 campaign is price-derived by code.
+        return isYeniIlCampaignCode(code);
+    }
+
+    public static boolean isPriceDerivedCampaignType(String type) {
+        return type != null && "PRICE_DERIVED".equalsIgnoreCase(type.trim());
+    }
+
     /** Price-derived campaigns are governed by subscription eligibility, not a one-shot redemption row. */
     public boolean isYeniIlCampaign(UUID campaignId) {
         return campaignId != null && campaignRepository.findById(campaignId)
@@ -274,7 +283,13 @@ public class PricingCampaignService {
     }
 
     public boolean isPriceDerivedCampaign(PricingCampaign campaign) {
-        return isYeniIlCampaign(campaign);
+        if (campaign == null) return false;
+        // Backward compatible with existing Yeni il 2027 records; future campaigns can be configured by type.
+        return isPriceDerivedCampaignType(campaign.getType()) || isYeniIlCampaignCode(campaign.getCode());
+    }
+
+    public static boolean isPriceDerivedCampaign(String code, String type) {
+        return isPriceDerivedCampaignType(type) || isPriceDerivedCampaignCode(code);
     }
 
     /**
@@ -380,7 +395,7 @@ public class PricingCampaignService {
     }
 
     public BigDecimal resolveDiscountedPrice(PackageOption option, PricingCampaign campaign, Long userId, OffsetDateTime now) {
-        if (option == null || campaign == null || !isYeniIlCampaign(campaign)) return null;
+        if (option == null || campaign == null || !isPriceDerivedCampaign(campaign)) return null;
         if (!isCampaignWindowActive(campaign, now)) return null;
         if (!isEligibleForCampaign(campaign, userId)) return null;
         if (option.getDurationMonths() == null || option.getDurationMonths() == 1) return null;

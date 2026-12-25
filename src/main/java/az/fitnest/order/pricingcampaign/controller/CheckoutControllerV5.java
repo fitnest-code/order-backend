@@ -5,6 +5,7 @@ import az.fitnest.order.pricingcampaign.dto.CheckoutCreateResponseV5;
 import az.fitnest.order.pricingcampaign.dto.CheckoutPreviewRequestV2;
 import az.fitnest.order.pricingcampaign.dto.CheckoutPreviewResponseV2;
 import az.fitnest.order.pricingcampaign.service.PricingCheckoutService;
+import az.fitnest.order.util.UserContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -34,7 +35,7 @@ public class CheckoutControllerV5 {
             description = "Preview with the campaign discount applied before FitCoin. " +
                     "Send preview.total as expectedFinalAmount to create.")
     public CheckoutPreviewResponseV2 preview(@Valid @RequestBody CheckoutPreviewRequestV2 request) {
-        return service.preview(SubscriptionHomeStateController.requireUser(), request);
+        return service.preview(UserContext.getCurrentUserId(), request);
     }
 
     @PostMapping
@@ -47,6 +48,6 @@ public class CheckoutControllerV5 {
                     Poll GET /api/v2/me/payments/order/{orderId} after opening payment.paymentUrl.
                     """)
     public CheckoutCreateResponseV5 create(@Valid @RequestBody CheckoutCreateRequestV4 request) {
-        return service.createV5(SubscriptionHomeStateController.requireUser(), request);
+        return service.createV5(UserContext.getCurrentUserId(), request);
     }
 }

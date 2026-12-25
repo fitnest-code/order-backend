@@ -2,6 +2,7 @@ package az.fitnest.order.pricingcampaign.controller;
 
 import az.fitnest.order.pricingcampaign.dto.*;
 import az.fitnest.order.pricingcampaign.service.PricingCheckoutService;
+import az.fitnest.order.util.UserContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -25,21 +26,21 @@ public class CheckoutControllerV3 {
     @Operation(summary = "BF price preview (same pricing as v2)",
             description = "Returns list vs discounted total. Create with expectedFinalAmount = preview.total.")
     public CheckoutPreviewResponseV2 preview(@Valid @RequestBody CheckoutPreviewRequestV2 request) {
-        return service.preview(SubscriptionHomeStateController.requireUser(), request);
+        return service.preview(UserContext.getCurrentUserId(), request);
     }
 
     @PostMapping
     @Operation(summary = "BF create order + start payment",
             description = """
                     paymentType:
-                    - CARD (default) → Epoint widget URL in payment.paymentUrl
-                    - INSTALLMENT + installmentProvider TAMKART|BOLKART + installmentMonths → bank redirect URL
-                    - APPLE_PAY → pre-priced Epoint Apple Pay widget URL in payment.paymentUrl (open in WKWebView; do not call epoint/widget-url)
-                    - GOOGLE_PAY → same as Apple Pay for Android WebView
-                    - SAVED_CARD + cardId → charge saved Epoint card; paymentUrl null or 3DS redirect
+                    - CARD (default) â†’ Epoint widget URL in payment.paymentUrl
+                    - INSTALLMENT + installmentProvider TAMKART|BOLKART + installmentMonths â†’ bank redirect URL
+                    - APPLE_PAY â†’ pre-priced Epoint Apple Pay widget URL in payment.paymentUrl (open in WKWebView; do not call epoint/widget-url)
+                    - GOOGLE_PAY â†’ same as Apple Pay for Android WebView
+                    - SAVED_CARD + cardId â†’ charge saved Epoint card; paymentUrl null or 3DS redirect
                     Poll GET /api/v2/me/payments/order/{orderId} after opening paymentUrl.
                     """)
     public CheckoutCreateResponseV2 create(@Valid @RequestBody CheckoutCreateRequestV3 request) {
-        return service.createV3(SubscriptionHomeStateController.requireUser(), request);
+        return service.createV3(UserContext.getCurrentUserId(), request);
     }
 }
