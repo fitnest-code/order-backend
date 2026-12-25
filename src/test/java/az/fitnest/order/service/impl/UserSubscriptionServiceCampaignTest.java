@@ -478,6 +478,85 @@ class UserSubscriptionServiceCampaignTest {
     }
 
     // ------------------------------------------------------------------
+    // New subscription must start from existing ACTIVE/FROZEN effective end (SCRUM-324)
+    // ------------------------------------------------------------------
+
+    @Test
+    void assign_existingActiveSubscription_newSubscriptionStartsFromEffectiveEnd() {
+        when(campaignEligibilityService.getBakuZone()).thenReturn(BAKU);
+        when(packageRepository.findById(5L)).thenReturn(Optional.of(pkg));
+        stubSaveAssignsId(555L);
+
+        Subscription active = campaignSubscription(9L, null,
+                LocalDateTime.of(2027, 1, 20, 0, 0),
+                LocalDateTime.of(2027, 1, 20, 0, 0), 0);
+        active.setStatus("ACTIVE");
+        when(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(100L, "ACTIVE"))
+                .thenReturn(new java.util.ArrayList<>(List.of(active)));
+        when(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(100L, "FINISHED"))
+                .thenReturn(new java.util.ArrayList<>());
+        when(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(100L, "FROZEN"))
+                .thenReturn(new java.util.ArrayList<>());
+        when(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(100L, "PENDING"))
+                .thenReturn(new java.util.ArrayList<>());
+
+        AdminAssignSubscriptionResponse resp = service.assignSubscriptionToUser(request(null, null));
+
+        ArgumentCaptor<Subscription> subCaptor = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository, atLeastOnce()).save(subCaptor.capture());
+        Subscription created = subCaptor.getAllValues().get(subCaptor.getAllValues().size() - 1);
+
+        LocalDateTime expectedAnchor = LocalDateTime.of(2027, 1, 20, 0, 0);
+        assertEquals(expectedAnchor, created.getStartAt(), "new subscription must start at existing ACTIVE effective end");
+        assertEquals(expectedAnchor.plusMonths(3), created.getPaidUntil());
+        assertEquals(expectedAnchor.plusMonths(3), created.getEndAt());
+        assertEquals("FINISHED", active.getStatus(), "existing ACTIVE must be finished (no parallel active)");
+        assertEquals("ACTIVE", resp.status());
+    }
+
+    @Test
+    void assign_existingFrozenSubscription_newSubscriptionStartsFromFreezeExtendedEnd() {
+        when(campaignEligibilityService.getBakuZone()).thenReturn(BAKU);
+        when(packageRepository.findById(5L)).thenReturn(Optional.of(pkg));
+        stubSaveAssignsId(556L);
+
+        Subscription frozen = campaignSubscription(9L, null,
+                LocalDateTime.of(2027, 1, 10, 0, 0),
+                LocalDateTime.of(2027, 1, 10, 0, 0), 0);
+        frozen.setStatus("FROZEN");
+        when(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(100L, "ACTIVE"))
+                .thenReturn(new java.util.ArrayList<>());
+        when(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(100L, "FINISHED"))
+                .thenReturn(new java.util.ArrayList<>());
+        when(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(100L, "FROZEN"))
+                .thenReturn(new java.util.ArrayList<>(List.of(frozen)));
+        when(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(100L, "PENDING"))
+                .thenReturn(new java.util.ArrayList<>());
+
+        az.fitnest.order.model.entity.SubscriptionFreeze freeze = new az.fitnest.order.model.entity.SubscriptionFreeze();
+        freeze.setId(77L);
+        freeze.setSubscriptionId(9L);
+        freeze.setUserId(100L);
+        freeze.setStatus(az.fitnest.order.model.enums.FreezeStatus.ACTIVE);
+        freeze.setStartAt(LocalDateTime.of(2026, 12, 20, 0, 0));
+        freeze.setExpiryBefore(LocalDateTime.of(2027, 1, 10, 0, 0));
+        freeze.setRequestedDays(7); // extended end = 2027-01-17
+        when(subscriptionFreezeRepository.findBySubscriptionIdAndStatus(9L, az.fitnest.order.model.enums.FreezeStatus.ACTIVE))
+                .thenReturn(Optional.of(freeze));
+
+        AdminAssignSubscriptionResponse resp = service.assignSubscriptionToUser(request(null, null));
+
+        ArgumentCaptor<Subscription> subCaptor = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository, atLeastOnce()).save(subCaptor.capture());
+        Subscription created = subCaptor.getAllValues().get(subCaptor.getAllValues().size() - 1);
+
+        LocalDateTime expectedAnchor = LocalDateTime.of(2027, 1, 17, 0, 0); // expiryBefore + requestedDays
+        assertEquals(expectedAnchor, created.getStartAt(), "new subscription must start at FROZEN effective (freeze-extended) end");
+        assertEquals(expectedAnchor.plusMonths(3), created.getPaidUntil());
+        assertEquals(expectedAnchor.plusMonths(3), created.getEndAt());
+        assertEquals("FINISHED", frozen.getStatus(), "existing FROZEN must be finished (no parallel active)");
+        assertEquals("ACTIVE", resp.status());
+    }
 
     @Test
     void getActiveSubscription_includesCampaignStatusInBanner() {

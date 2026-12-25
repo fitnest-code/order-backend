@@ -47,6 +47,11 @@ public class PricingCampaignService {
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
     private static final OffsetDateTime YENI_IL_2027_ELIGIBILITY_CUTOFF =
             OffsetDateTime.of(2027, 1, 31, 23, 59, 59, 0, ZoneOffset.ofHours(4));
+    /** Canonical window of the Yeni il 2027 campaign (Asia/Baku). */
+    public static final OffsetDateTime YENI_IL_2027_START =
+            OffsetDateTime.of(2027, 1, 1, 0, 0, 0, 0, ZoneOffset.ofHours(4));
+    public static final OffsetDateTime YENI_IL_2027_END =
+            OffsetDateTime.of(2027, 1, 31, 23, 59, 59, 0, ZoneOffset.ofHours(4));
 
     private final PricingCampaignRepository campaignRepository;
     private final PricingCampaignRedemptionRepository redemptionRepository;
@@ -190,12 +195,15 @@ public class PricingCampaignService {
         boolean pending = userId != null && subscriptionRepository.existsByUserIdAndStatusIn(userId, QUEUED);
         List<PricingDiscountDto> tiers = resolveDiscounts(c);
         Integer maxPercent = resolveMaxPercent(c, tiers);
-        boolean nextPurchase = yeniIl ? false : PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used);
+        boolean nextPurchase = yeniIl ? eligible : PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used);
         NextPurchaseOfferDto offer = new NextPurchaseOfferDto(nextPurchase, c.getId(), tiers);
+        // SCRUM-324: the Yeni il 2027 campaign (code-based) is presented to mobile with the
+        // legacy BLACK_FRIDAY type; BE still recognizes its price-derived logic via code.
+        String displayType = yeniIl ? "BLACK_FRIDAY" : c.getType();
         boolean showCountdown = yeniIl
                 ? isInLast7Days(java.time.OffsetDateTime.now(), c.getEndsAt()) && eligible
                 : PricingMath.showCountdown(true, hasActiveOrFrozenSub, java.time.OffsetDateTime.now(), c.getEndsAt());
-        return new ActivePricingCampaignDto(c.getId(), c.getCode(), c.getType(), c.getStartsAt(), c.getEndsAt(),
+        return new ActivePricingCampaignDto(c.getId(), c.getCode(), displayType, c.getStartsAt(), c.getEndsAt(),
                 maxPercent, tiers, eligible, used,
                 showCountdown, offer,
                 pickLocalized(language, c.getNameAz(), c.getNameRu(), c.getNameEn()),

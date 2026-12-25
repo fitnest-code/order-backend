@@ -22,6 +22,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import az.fitnest.order.util.UserContext;
 import az.fitnest.order.event.SubscriptionEventPublisher;
 import az.fitnest.order.service.TranslationService;
@@ -768,6 +769,22 @@ public class UserSubscriptionService {
         toFinish.addAll(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(request.userId(), "FINISHED"));
         toFinish.addAll(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(request.userId(), "FROZEN"));
         toFinish.addAll(subscriptionRepository.findByUserIdAndStatusOrderByStartAtDesc(request.userId(), "PENDING"));
+
+        // If there is a current ACTIVE/FROZEN subscription, the new one must start from its
+        // effective end (freeze-extended end for FROZEN). This prevents parallel active
+        // subscriptions and preserves the remaining time of the current plan.
+        LocalDateTime anchor = toFinish.stream()
+                .filter(s -> s != null && s.getStatus() != null)
+                .filter(s -> {
+                    String st = s.getStatus().trim().toUpperCase();
+                    return "ACTIVE".equals(st) || "FROZEN".equals(st);
+                })
+                .map(this::effectiveSubscriptionEnd)
+                .filter(Objects::nonNull)
+                .max(LocalDateTime::compareTo)
+                .filter(end -> end.isAfter(now))
+                .orElse(now);
+
         for (Subscription existing : toFinish) {
             if (!"CANCELLED".equals(existing.getStatus()) && !"EXPIRED".equals(existing.getStatus())
                     && !"FINISHED".equals(existing.getStatus())) {
@@ -783,8 +800,8 @@ public class UserSubscriptionService {
             }
         }
 
-        LocalDateTime paidUntil = now.plusMonths(option.getDurationMonths());
-        LocalDateTime endAt = now.plusMonths(option.getDurationMonths() + decision.getBonusMonths());
+        LocalDateTime paidUntil = anchor.plusMonths(option.getDurationMonths());
+        LocalDateTime endAt = anchor.plusMonths(option.getDurationMonths() + decision.getBonusMonths());
 
         Integer baseLimit = option.getEntryLimit() != null ? option.getEntryLimit() : pkg.getEntryLimit();
         // October campaign: bonus months add visits at the same monthly rate
@@ -806,7 +823,7 @@ public class UserSubscriptionService {
         } else {
             subscription.setStatus("ACTIVE");
         }
-        subscription.setStartAt(now);
+        subscription.setStartAt(anchor);
         subscription.setEndAt(endAt);
         subscription.setPaidDurationMonths(option.getDurationMonths());
         subscription.setBonusMonths(decision.getBonusMonths());
@@ -1466,6 +1483,38 @@ public class UserSubscriptionService {
         subscriptionRepository.save(subscription);
         log.info("Consumed/Deleted 1 frozen session for user {}. Remaining frozen: {}", userId,
                 subscription.getFrozenSessions());
+    }
+
+    /**
+     * Effective end of a subscription. For a FROZEN subscription this is the freeze-extended end
+     * (the date the plan will actually end once the freeze completes), not the raw end_at.
+     */
+    private LocalDateTime effectiveSubscriptionEnd(Subscription sub) {
+        if (sub == null) {
+            return null;
+        }
+        if ("FROZEN".equalsIgnoreCase(String.valueOf(sub.getStatus()).trim())) {
+            Optional<az.fitnest.order.model.entity.SubscriptionFreeze> activeFreeze =
+                    subscriptionFreezeRepository.findBySubscriptionIdAndStatus(
+                            sub.getSubscriptionId(), az.fitnest.order.model.enums.FreezeStatus.ACTIVE);
+            if (activeFreeze.isPresent()) {
+                az.fitnest.order.model.entity.SubscriptionFreeze freeze = activeFreeze.get();
+                if (freeze.getExpiryBefore() != null && freeze.getRequestedDays() > 0) {
+                    return freeze.getExpiryBefore().plusDays(freeze.getRequestedDays());
+                }
+                if (freeze.getExpiryAfter() != null) {
+                    return freeze.getExpiryAfter();
+                }
+                if (freeze.getPlanEndAt() != null && freeze.getExpiryBefore() != null) {
+                    long days = java.time.temporal.ChronoUnit.DAYS.between(
+                            freeze.getStartAt().toLocalDate(), freeze.getPlanEndAt().toLocalDate());
+                    if (days > 0) {
+                        return freeze.getExpiryBefore().plusDays(days);
+                    }
+                }
+            }
+        }
+        return sub.getEndAt();
     }
 
     private void checkLazyFinalize(Subscription subscription) {

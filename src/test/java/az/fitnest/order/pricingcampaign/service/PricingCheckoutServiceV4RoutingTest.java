@@ -22,6 +22,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.Set;
@@ -45,6 +47,7 @@ class PricingCheckoutServiceV4RoutingTest {
     @Mock PaymentGrpcClient paymentGrpcClient;
     @Mock PricingCampaignService campaignService;
     @Mock SubscriptionRepository subscriptionRepository;
+    @Mock JdbcTemplate jdbcTemplate;
     @InjectMocks PricingCheckoutService service;
 
     @BeforeEach

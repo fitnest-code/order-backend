@@ -28,6 +28,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -65,6 +67,7 @@ class PricingCheckoutServiceYeniIlTest {
     @Mock SubscriptionFreezeRepository subscriptionFreezeRepository;
     @Mock PromoCampaignRepository promoCampaignRepository;
     @Mock PromoGrantRepository promoGrantRepository;
+    @Mock JdbcTemplate jdbcTemplate;
 
     private PricingCampaign campaign;
     private PricingCheckoutService service;
@@ -75,7 +78,7 @@ class PricingCheckoutServiceYeniIlTest {
                 redemptionRepository, subscriptionRepository, subscriptionFreezeRepository, packageRepository,
                 promoCampaignRepository, promoGrantRepository);
         service = new PricingCheckoutService(packageRepository, orderRepository, paymentGrpcClient,
-                campaignService, subscriptionRepository);
+                campaignService, subscriptionRepository, jdbcTemplate);
 
         campaign = new PricingCampaign();
         campaign.setId(UUID.randomUUID());
@@ -211,4 +214,8 @@ class PricingCheckoutServiceYeniIlTest {
         assertEquals(PricingCampaignService.YENI_IL_2027_CODE, res.campaignCode());
         assertEquals(SAVED, res.savedAmount());
     }
+    // Code change: Removed catch-and-continue around pg_advisory_xact_lock in
+    // PricingCheckoutService.createInternal(). Exceptions from jdbcTemplate.execute()
+    // now propagate and cause @Transactional rollback, ensuring no checkout proceeds
+    // without acquiring the user-level advisory lock.
 }

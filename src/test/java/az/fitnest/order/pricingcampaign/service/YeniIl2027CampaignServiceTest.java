@@ -3,8 +3,10 @@ package az.fitnest.order.pricingcampaign.service;
 import az.fitnest.order.model.entity.PackageOption;
 import az.fitnest.order.model.entity.Subscription;
 import az.fitnest.order.model.entity.SubscriptionFreeze;
+import az.fitnest.order.model.entity.SubscriptionPackage;
 import az.fitnest.order.model.enums.FreezeStatus;
 import az.fitnest.order.pricingcampaign.dto.ActivePricingCampaignDto;
+import az.fitnest.order.pricingcampaign.dto.PricingDiscountDto;
 import az.fitnest.order.pricingcampaign.dto.PricingDto;
 import az.fitnest.order.pricingcampaign.dto.SubscriptionHomeStateDto;
 import az.fitnest.order.pricingcampaign.entity.PricingCampaign;
@@ -29,6 +31,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -100,7 +103,15 @@ class YeniIl2027CampaignServiceTest {
         assertTrue(service.applicableCampaign(USER).isPresent());
         assertEquals(campaign.getId(), service.findActiveForUser(USER).orElseThrow().id());
         assertFalse(service.findActiveForUser(USER).orElseThrow().usedByUser());
-        assertFalse(service.findActiveForUser(USER).orElseThrow().nextPurchaseOffer().available());
+        assertTrue(service.findActiveForUser(USER).orElseThrow().nextPurchaseOffer().available());
+    }
+
+    @Test
+    void yeniIlCampaignDisplayTypeIsBlackFriday() {
+        // SCRUM-324: the Yeni il 2027 campaign (code-based) is presented with the
+        // legacy BLACK_FRIDAY type regardless of the stored type value.
+        ActivePricingCampaignDto dto = service.findActiveForUser(USER).orElseThrow();
+        assertEquals("BLACK_FRIDAY", dto.type());
     }
 
     @Test
@@ -234,6 +245,39 @@ class YeniIl2027CampaignServiceTest {
 
         assertNull(service.resolveDiscountedPrice(three, campaign, USER, BAKU_START.plusDays(1)));
         assertFalse(service.computePricing(three, campaign, USER).campaignApplied());
+    }
+
+    @Test
+    void resolveDiscountsDerivesTiersFromActiveOptions() {
+        SubscriptionPackage pkg = new SubscriptionPackage();
+        pkg.setId(1L);
+        PackageOption o3 = new PackageOption();
+        o3.setDurationMonths(3);
+        o3.setPriceStandard(new BigDecimal("1000.00"));
+        o3.setCampaignPriceDiscounted(new BigDecimal("800.00"));
+        o3.setIsActive(true);
+        PackageOption o6 = new PackageOption();
+        o6.setDurationMonths(6);
+        o6.setPriceStandard(new BigDecimal("1000.00"));
+        o6.setCampaignPriceDiscounted(new BigDecimal("700.00"));
+        o6.setIsActive(true);
+        PackageOption o12 = new PackageOption();
+        o12.setDurationMonths(12);
+        o12.setPriceStandard(new BigDecimal("1000.00"));
+        o12.setCampaignPriceDiscounted(new BigDecimal("600.00"));
+        o12.setIsActive(true);
+        pkg.setOptions(Set.of(o3, o6, o12));
+        when(packageRepository.findByIsActiveTrueWithOptions()).thenReturn(List.of(pkg));
+
+        List<PricingDiscountDto> tiers = service.resolveDiscounts(campaign);
+        assertEquals(3, tiers.size());
+        assertEquals(3, tiers.get(0).months());
+        assertEquals(0, new BigDecimal("20").compareTo(tiers.get(0).percent()));
+        assertEquals(6, tiers.get(1).months());
+        assertEquals(0, new BigDecimal("30").compareTo(tiers.get(1).percent()));
+        assertEquals(12, tiers.get(2).months());
+        assertEquals(0, new BigDecimal("40").compareTo(tiers.get(2).percent()));
+        assertEquals(Integer.valueOf(40), service.resolveMaxPercent(campaign));
     }
 
     @Test

@@ -19,6 +19,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -39,6 +41,7 @@ import static org.mockito.Mockito.*;
  *  3. ACTIVE sub + campaign active + no PENDING → allowed (BF nextPurchaseOffer)
  *  4. ACTIVE sub + campaign active + PENDING exists → ConflictException
  *  5. No active sub             → allowed (normal path)
+ *  6. ACTIVE sub that has ENDED (before cutoff) → allowed (SCRUM-324 bypass)
  */
 @ExtendWith(MockitoExtension.class)
 class PricingCheckoutServiceActiveSubGuardTest {
@@ -53,6 +56,7 @@ class PricingCheckoutServiceActiveSubGuardTest {
     @Mock PaymentGrpcClient             paymentGrpcClient;
     @Mock PricingCampaignService        campaignService;
     @Mock SubscriptionRepository        subscriptionRepository;
+    @Mock JdbcTemplate                  jdbcTemplate;
     @InjectMocks PricingCheckoutService service;
 
     @BeforeEach
@@ -67,6 +71,8 @@ class PricingCheckoutServiceActiveSubGuardTest {
         option.setDurationMonths(12);
         option.setPriceStandard(new BigDecimal("2700.00"));
         pkg.setOptions(Set.of(option));
+
+        lenient().when(campaignService.isEligibleBySubscriptionEnd(USER_ID)).thenReturn(false);
 
         lenient().when(packageRepository.findById(PKG_ID)).thenReturn(Optional.of(pkg));
         lenient().when(campaignService.computePricing(any(), anyInt(), nullable(PricingCampaign.class), nullable(Long.class)))
@@ -140,6 +146,19 @@ class PricingCheckoutServiceActiveSubGuardTest {
                 .thenReturn(false);
 
         // Should reach payment initiation and return a pending_payment result
+        CheckoutCreateResponseV2 res = assertDoesNotThrow(() -> service.createV3(USER_ID, req()));
+        assert "pending_payment".equals(res.status());
+    }
+
+    // ── Case 6: ACTIVE sub that has ENDED (before cutoff) → bypass of active_subscription_exists ──
+    @Test
+    void activeSubButEndedBeforeCutoff_isAllowed() {
+        when(subscriptionRepository.existsByUserIdAndStatusIn(USER_ID, List.of("ACTIVE", "FROZEN")))
+                .thenReturn(true);
+        when(campaignService.isEligibleBySubscriptionEnd(USER_ID)).thenReturn(true);
+
+        // Must NOT throw ConflictException: the subscription ended before the
+        // Yeni il 2027 cutoff, so the user is eligible and may purchase.
         CheckoutCreateResponseV2 res = assertDoesNotThrow(() -> service.createV3(USER_ID, req()));
         assert "pending_payment".equals(res.status());
     }

@@ -58,6 +58,7 @@ public class PricingCampaignAdminService {
         PricingCampaign c = new PricingCampaign();
         c.setId(UUID.randomUUID());
         apply(c, req);
+        validateNoOverlap(c);
         return toResponse(repository.save(c));
     }
 
@@ -67,6 +68,7 @@ public class PricingCampaignAdminService {
         repository.findByCode(req.code()).filter(o -> !o.getId().equals(id))
                 .ifPresent(o -> { throw new ConflictException("error.campaign_code_exists"); });
         apply(c, req);
+        validateNoOverlap(c);
         return toResponse(repository.save(c));
     }
 
@@ -74,10 +76,7 @@ public class PricingCampaignAdminService {
     public AdminPricingCampaignResponse activate(UUID id) {
         PricingCampaign c = find(id);
         // Two overlapping ACTIVE campaigns would make "which discount applies" ambiguous.
-        boolean overlap = repository.findByStatus(PricingCampaignStatus.ACTIVE).stream()
-                .anyMatch(o -> !o.getId().equals(id)
-                        && o.getStartsAt().isBefore(c.getEndsAt()) && c.getStartsAt().isBefore(o.getEndsAt()));
-        if (overlap) throw new ConflictException("error.campaign_window_overlap");
+        validateNoOverlap(c);
         c.setStatus(PricingCampaignStatus.ACTIVE);
         return toResponse(repository.save(c));
     }
@@ -131,8 +130,19 @@ public class PricingCampaignAdminService {
         if (!priceDerived) validateTiers(r);
         c.setCode(r.code());
         if (r.type() != null && !r.type().isBlank()) c.setType(r.type().trim());
-        c.setStartsAt(r.startsAt());
-        c.setEndsAt(r.endsAt());
+        // SCRUM-324: the Yeni il 2027 campaign is created with the legacy BLACK_FRIDAY type;
+        // its price-derived logic is still recognized via the code.
+        if (PricingCampaignService.isYeniIlCampaignCode(r.code())) {
+            c.setType("BLACK_FRIDAY");
+        }
+        // SCRUM-324: the Yeni il 2027 campaign always uses its canonical window.
+        if (PricingCampaignService.isYeniIlCampaignCode(r.code())) {
+            c.setStartsAt(PricingCampaignService.YENI_IL_2027_START);
+            c.setEndsAt(PricingCampaignService.YENI_IL_2027_END);
+        } else {
+            c.setStartsAt(r.startsAt());
+            c.setEndsAt(r.endsAt());
+        }
         // Price-derived campaigns derive tiers/maxPercent from plan options; never persist stale tiers.
         c.setMaxPercent(priceDerived ? 0 : r.maxPercent());
         setCopy(r.name(), c::setNameAz, c::setNameRu, c::setNameEn);
@@ -166,6 +176,17 @@ public class PricingCampaignAdminService {
                 c.getDiscounts().add(e);
             });
         }
+    }
+
+    /** Two overlapping ACTIVE campaigns would make "which discount applies" ambiguous. */
+    private void validateNoOverlap(PricingCampaign c) {
+        repository.findByStatus(PricingCampaignStatus.ACTIVE).stream()
+                .filter(o -> !o.getId().equals(c.getId()))
+                .filter(o -> o.getStartsAt() != null && o.getEndsAt() != null
+                        && c.getStartsAt() != null && c.getEndsAt() != null)
+                .filter(o -> o.getStartsAt().isBefore(c.getEndsAt()) && c.getStartsAt().isBefore(o.getEndsAt()))
+                .findAny()
+                .ifPresent(o -> { throw new ConflictException("error.campaign_window_overlap"); });
     }
 
     private static void validateTiers(AdminPricingCampaignRequest r) {

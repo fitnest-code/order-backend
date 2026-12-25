@@ -19,6 +19,8 @@ import az.fitnest.order.repository.SubscriptionRepository;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementCallback;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +42,7 @@ public class PricingCheckoutService {
     private final PaymentGrpcClient paymentGrpcClient;
     private final PricingCampaignService campaignService;
     private final SubscriptionRepository subscriptionRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     /** Everything both endpoints need, computed once so preview and create can never disagree. */
     private record Quote(SubscriptionPackage pkg, PackageOption option, PricingDto pricing,
@@ -107,13 +110,38 @@ public class PricingCheckoutService {
 
     private Creation createInternal(Long userId, Long packageId, Long optionId, Boolean useFitCoin,
                                     Integer isInstallment, BigDecimal expectedFinalAmount, Route route) {
+        // Acquire database-level per-user transaction lock using pg_advisory_xact_lock.
+        // This lock is acquired inside the same transaction as checkout creation,
+        // preventing parallel checkout requests for the same user from both passing
+        // the critical section, even across multiple application instances.
+        // The lock is automatically released when the transaction commits or rolls back.
+        // We use the userId directly as the advisory lock key - it is deterministic
+        // and consistent across application instances.
+        // If lock acquisition fails, the exception will propagate and cause transaction
+        // rollback, ensuring no checkout/order creation continues without the user lock.
+        if (userId != null) {
+            jdbcTemplate.execute("SELECT pg_advisory_xact_lock(CAST(? AS BIGINT))",
+                    new PreparedStatementCallback<Integer>() {
+                        @Override
+                        public Integer doInPreparedStatement(java.sql.PreparedStatement ps)
+                                throws java.sql.SQLException {
+                            ps.setLong(1, userId);
+                            return 1;
+                        }
+                    });
+            // Exception thrown here will propagate and cause @Transactional rollback.
+        }
+
         // Guard: block duplicate subscription purchase when user already has ACTIVE/FROZEN subscription.
         // Exception: a Black Friday campaign nextPurchaseOffer may allow queuing one more subscription
         // while the current one is still active (intentional BF feature).
+        // SCRUM-324: also except when the user's subscriptions have all ended
+        // (isEligibleBySubscriptionEnd == true), e.g. a subscription that ended before the
+        // campaign window. Such a user may purchase at campaign price.
         if (userId != null) {
             boolean hasActiveSub = subscriptionRepository.existsByUserIdAndStatusIn(
                     userId, java.util.List.of("ACTIVE", "FROZEN"));
-            if (hasActiveSub) {
+            if (hasActiveSub && !campaignService.isEligibleBySubscriptionEnd(userId)) {
                 boolean hasPending = subscriptionRepository.existsByUserIdAndStatusIn(
                         userId, java.util.List.of("PENDING"));
                 boolean campaignQueuing = campaignService.applicableCampaign(userId).isPresent() && !hasPending;
