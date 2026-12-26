@@ -78,4 +78,36 @@ class PricingPackageCatalogV4ServiceTest {
         assertTrue(pricing.campaignApplied());
         assertEquals(campaign.getId(), pricing.campaignId());
     }
+
+    @Test
+    void v4CatalogIneligibleUserGetsListPrice() {
+        SubscriptionPackage pkg = new SubscriptionPackage();
+        pkg.setId(1L);
+        pkg.setName("3 ay");
+        pkg.setCurrency("AZN");
+        pkg.setSortOrder(0);
+        pkg.setIsActive(true);
+
+        PackageOption opt = new PackageOption();
+        opt.setId(10L);
+        opt.setDurationMonths(3);
+        opt.setPriceStandard(new BigDecimal("1000.00"));
+        opt.setIsActive(true);
+        pkg.setOptions(Set.of(opt));
+
+        when(packageRepository.findByIsActiveTrueOrdered()).thenReturn(List.of(pkg));
+        when(campaignService.applicableCampaign(USER_ID)).thenReturn(Optional.empty());
+        when(campaignService.computePricing(opt, null, USER_ID))
+                .thenReturn(new PricingDto(new BigDecimal("1000.00"), new BigDecimal("1000.00"),
+                        BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("333.33"),
+                        new BigDecimal("333.33"), false, null));
+
+        List<PackageV4Dto> result = new PricingPackageCatalogV4Service(packageRepository, campaignService)
+                .getPackages(USER_ID);
+
+        PricingDto pricing = result.get(0).options().get(0).pricing();
+        assertEquals(0, new BigDecimal("1000.00").compareTo(pricing.finalPrice()));
+        org.junit.jupiter.api.Assertions.assertFalse(pricing.campaignApplied());
+        org.junit.jupiter.api.Assertions.assertNull(pricing.campaignId());
+    }
 }

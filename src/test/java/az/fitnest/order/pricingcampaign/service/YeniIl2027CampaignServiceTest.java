@@ -124,6 +124,8 @@ class YeniIl2027CampaignServiceTest {
 
     @Test
     void activeEndingBeforeCutoff_isEligible() {
+        campaign.setStartsAt(BAKU_START);
+        campaign.setEndsAt(BAKU_END);
         when(subscriptionRepository.findByUserId(USER)).thenReturn(List.of(
                 sub("ACTIVE", LocalDateTime.of(2027, 1, 31, 23, 59, 58))));
 
@@ -132,6 +134,8 @@ class YeniIl2027CampaignServiceTest {
 
     @Test
     void activeEndingAtExactCutoff_isEligible() {
+        campaign.setStartsAt(BAKU_START);
+        campaign.setEndsAt(BAKU_END);
         when(subscriptionRepository.findByUserId(USER)).thenReturn(List.of(
                 sub("ACTIVE", LocalDateTime.of(2027, 1, 31, 23, 59, 59))));
 

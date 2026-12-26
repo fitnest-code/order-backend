@@ -173,8 +173,9 @@ public class PaymentEventListener {
         if (campaignId == null || userId == null) {
             return;
         }
-        // Yeni il 2027 has no separate "used once" record: eligibility comes from the subscription end date.
-        if (pricingCampaignService.isYeniIlCampaign(campaignId)) {
+        // Price-derived campaigns (e.g. Yeni il 2027) have no separate "used once" record:
+        // eligibility comes from the subscription effective end date.
+        if (pricingCampaignService.isPriceDerivedCampaign(campaignId)) {
             return;
         }
         pricingCampaignService.markRedeemed(userId, campaignId, orderId);

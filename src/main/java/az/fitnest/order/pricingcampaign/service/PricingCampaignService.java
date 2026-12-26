@@ -78,7 +78,7 @@ public class PricingCampaignService {
     @Transactional(readOnly = true)
     public Optional<ActivePricingCampaignDto> findActiveForUser(Long userId, String language) {
         return findActiveCampaign().flatMap(c -> {
-            if (isYeniIlCampaign(c) && !isEligibleForCampaign(c, userId)) {
+            if (isPriceDerivedCampaign(c) && !isEligibleForCampaign(c, userId)) {
                 return Optional.empty();
             }
             return Optional.of(toDto(c, userId, hasActiveOrFrozenSub(userId), language));
@@ -144,13 +144,13 @@ public class PricingCampaignService {
     }
 
     /**
-     * Price-derived campaign pricing (Yeni il 2027): percent is derived from admin-set discounted campaign price and window.
+     * Price-derived campaign pricing: percent is derived from admin-set discounted campaign price and window.
      * Falls back to legacy percent-based campaign discounts for other campaigns.
      */
     public PricingDto computePricing(PackageOption option, PricingCampaign campaign, Long userId) {
         BigDecimal list = PricingMath.round2(PriceResolver.listPrice(option));
         int months = option.getDurationMonths() != null ? option.getDurationMonths() : 1;
-        if (campaign != null && isYeniIlCampaign(campaign)) {
+        if (campaign != null && isPriceDerivedCampaign(campaign)) {
             BigDecimal discounted = resolveDiscountedPrice(option, campaign, userId, OffsetDateTime.now());
             BigDecimal percent = derivePercent(list, discounted);
             boolean applied = discounted != null && percent != null && percent.signum() > 0;
@@ -181,7 +181,7 @@ public class PricingCampaignService {
         boolean hasSub = hasActiveOrFrozenSub(userId);
         PricingCampaign pricingBasis = campaign.filter(c -> canUse(c, userId)).orElse(null);
         ActivePricingCampaignDto dto = campaign
-                .filter(c -> !isYeniIlCampaign(c) || isEligibleForCampaign(c, userId))
+                .filter(c -> !isPriceDerivedCampaign(c) || isEligibleForCampaign(c, userId))
                 .map(c -> toDto(c, userId, hasSub, language))
                 .orElse(null);
         return new SubscriptionHomeStateDto(hasSub, dto != null && dto.showCountdown(), dto,
@@ -189,18 +189,18 @@ public class PricingCampaignService {
     }
 
     private ActivePricingCampaignDto toDto(PricingCampaign c, Long userId, boolean hasActiveOrFrozenSub, String language) {
-        boolean yeniIl = isYeniIlCampaign(c);
-        boolean used = !yeniIl && userId != null && usedByUser(c.getId(), userId);
+        boolean priceDerived = isPriceDerivedCampaign(c);
+        boolean yeniIlCode = isYeniIlCampaign(c);
+        boolean used = !priceDerived && userId != null && usedByUser(c.getId(), userId);
         boolean eligible = isEligibleForCampaign(c, userId);
         boolean pending = userId != null && subscriptionRepository.existsByUserIdAndStatusIn(userId, QUEUED);
         List<PricingDiscountDto> tiers = resolveDiscounts(c);
         Integer maxPercent = resolveMaxPercent(c, tiers);
-        boolean nextPurchase = yeniIl ? eligible : PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used);
+        boolean nextPurchase = priceDerived ? eligible : PricingMath.nextPurchaseAvailable(true, hasActiveOrFrozenSub, pending, used);
         NextPurchaseOfferDto offer = new NextPurchaseOfferDto(nextPurchase, c.getId(), tiers);
-        // SCRUM-324: the Yeni il 2027 campaign (code-based) is presented to mobile with the
-        // legacy BLACK_FRIDAY type; BE still recognizes its price-derived logic via code.
-        String displayType = yeniIl ? "BLACK_FRIDAY" : c.getType();
-        boolean showCountdown = yeniIl
+        // SCRUM-324: Yeni il 2027 (code-based) is presented with legacy BLACK_FRIDAY type for mobile compatibility.
+        String displayType = yeniIlCode ? "BLACK_FRIDAY" : c.getType();
+        boolean showCountdown = priceDerived
                 ? isInLast7Days(java.time.OffsetDateTime.now(), c.getEndsAt()) && eligible
                 : PricingMath.showCountdown(true, hasActiveOrFrozenSub, java.time.OffsetDateTime.now(), c.getEndsAt());
         return new ActivePricingCampaignDto(c.getId(), c.getCode(), displayType, c.getStartsAt(), c.getEndsAt(),
@@ -230,7 +230,7 @@ public class PricingCampaignService {
     }
 
     private boolean canUse(PricingCampaign c, Long userId) {
-        if (isYeniIlCampaign(c)) {
+        if (isPriceDerivedCampaign(c)) {
             return isEligibleForCampaign(c, userId);
         }
         return PricingMath.isEligible(hasBakcell20Grant(userId)) && (userId == null || !usedByUser(c.getId(), userId));
@@ -276,6 +276,11 @@ public class PricingCampaignService {
     public boolean isYeniIlCampaign(UUID campaignId) {
         return campaignId != null && campaignRepository.findById(campaignId)
                 .map(PricingCampaignService::isYeniIlCampaign).orElse(false);
+    }
+
+    public boolean isPriceDerivedCampaign(UUID campaignId) {
+        return campaignId != null && campaignRepository.findById(campaignId)
+                .map(this::isPriceDerivedCampaign).orElse(false);
     }
 
     static boolean isCampaignWindowActive(PricingCampaign campaign, OffsetDateTime now) {
@@ -352,14 +357,23 @@ public class PricingCampaignService {
 
     public boolean isEligibleForCampaign(PricingCampaign campaign, Long userId) {
         if (campaign == null) return false;
-        if (isYeniIlCampaign(campaign)) {
-            return userId != null && isEligibleBySubscriptionEnd(userId);
+        if (isPriceDerivedCampaign(campaign)) {
+            return userId != null && isEligibleBySubscriptionEnd(userId, campaign.getEndsAt());
         }
         return userId == null || PricingMath.isEligible(hasBakcell20Grant(userId));
     }
 
-    /** No active/frozen sub, or one ending by 31.01.2027 23:59:59 Baku time, qualifies. */
+    /** No active/frozen sub, or one whose effective end is after the campaign cutoff, qualifies. */
     boolean isEligibleBySubscriptionEnd(Long userId) {
+        OffsetDateTime cutoff = findActiveCampaign()
+                .filter(this::isPriceDerivedCampaign)
+                .map(PricingCampaign::getEndsAt)
+                .orElse(YENI_IL_2027_ELIGIBILITY_CUTOFF);
+        return isEligibleBySubscriptionEnd(userId, cutoff);
+    }
+
+    boolean isEligibleBySubscriptionEnd(Long userId, OffsetDateTime cutoff) {
+        OffsetDateTime effectiveCutoff = cutoff != null ? cutoff : YENI_IL_2027_ELIGIBILITY_CUTOFF;
         return subscriptionRepository.findByUserId(userId).stream()
                 .filter(sub -> sub != null && sub.getStatus() != null)
                 .filter(sub -> {
@@ -369,7 +383,7 @@ public class PricingCampaignService {
                 .noneMatch(sub -> {
                     LocalDateTime effectiveEnd = effectiveSubscriptionEnd(sub);
                     return effectiveEnd != null
-                            && effectiveEnd.atZone(BAKU).toOffsetDateTime().isAfter(YENI_IL_2027_ELIGIBILITY_CUTOFF);
+                            && effectiveEnd.atZone(BAKU).toOffsetDateTime().isAfter(effectiveCutoff);
                 });
     }
 
@@ -434,7 +448,7 @@ public class PricingCampaignService {
                         .filter(o -> !Boolean.FALSE.equals(o.getIsActive()) && PriceResolver.listPrice(o) != null
                                 && o.getDurationMonths() != null && o.getDurationMonths() > 0)
                         .map(o -> {
-                            PricingDto pricing = (campaign != null && isYeniIlCampaign(campaign))
+                            PricingDto pricing = (campaign != null && isPriceDerivedCampaign(campaign))
                                     ? computePricingForDisplayWindow(o, campaign)
                                     : computePricing(PriceResolver.listPrice(o), o.getDurationMonths(), campaign, p.getId());
                             return new Candidate(pricing, o.getDurationMonths(), currencyOf(p));
@@ -446,7 +460,7 @@ public class PricingCampaignService {
     }
 
     /**
-     * Display-only pricing for Yeni il campaign window (no per-user eligibility), used for startingFrom teaser.
+     * Display-only pricing for a price-derived campaign window (no per-user eligibility), used for startingFrom teaser.
      */
     private PricingDto computePricingForDisplayWindow(PackageOption option, PricingCampaign campaign) {
         BigDecimal list = PricingMath.round2(PriceResolver.listPrice(option));

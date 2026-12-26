@@ -123,4 +123,27 @@ class PricingCampaignAdminServiceTest {
         ConflictException ex = assertThrows(ConflictException.class, () -> service.activate(id));
         assertEquals("error.campaign_window_overlap", ex.getMessage());
     }
+
+    @Test
+    void hemreylikEndsAndYeniIlStarts_noOverlap_andTimezoneBaku() {
+        PricingCampaign hemreylik = campaign(UUID.randomUUID(), "hemreylik_2026", "SEASONAL_SALE",
+                OffsetDateTime.of(2026, 12, 1, 0, 0, 0, 0, BAKU),
+                OffsetDateTime.of(2026, 12, 31, 23, 59, 59, 0, BAKU));
+        when(repository.findByCode("yeni_il_2027")).thenReturn(Optional.empty());
+        when(repository.findByStatus(PricingCampaignStatus.ACTIVE)).thenReturn(List.of(hemreylik));
+        when(repository.save(any(PricingCampaign.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(campaignService.resolveDiscounts(any())).thenReturn(List.of());
+        when(campaignService.resolveMaxPercent(any(), any())).thenReturn(40);
+
+        AdminPricingCampaignResponse res = service.create(req(
+                "yeni_il_2027", "BLACK_FRIDAY",
+                OffsetDateTime.of(2027, 1, 1, 0, 0, 0, 0, BAKU),
+                OffsetDateTime.of(2027, 1, 31, 23, 59, 59, 0, BAKU),
+                null, null));
+
+        assertEquals(OffsetDateTime.of(2027, 1, 1, 0, 0, 0, 0, BAKU), res.startsAt());
+        assertEquals(OffsetDateTime.of(2027, 1, 31, 23, 59, 59, 0, BAKU), res.endsAt());
+        assertEquals(ZoneOffset.ofHours(4), res.startsAt().getOffset());
+        assertEquals(ZoneOffset.ofHours(4), res.endsAt().getOffset());
+    }
 }
